@@ -1,0 +1,30 @@
+"""Application defaults and integration limits."""
+
+TEXT_ENCODING = "utf-8"
+
+YANDEX_API_BASE_URL = "https://ai.api.cloud.yandex.net/v1"
+YANDEX_MODEL_PATH = "yandexgpt/latest"
+YANDEX_VISION_MODEL_PATH = "qwen3.6-35b-a3b"
+YANDEX_REQUEST_TIMEOUT_SECONDS = 60
+YANDEX_MAX_RETRIES = 1
+
+RESEARCHER_MAX_TURNS = 8
+VERIFIER_MAX_TURNS = 2
+
+VISION_MAX_OUTPUT_TOKENS = 4096
+VISION_MAX_IMAGE_EDGE = 2200
+VISION_MAX_INPUT_PIXELS = 32_000_000
+VISION_MAX_INPUT_BYTES = 50 * 1024 * 1024
+VISION_JPEG_QUALITY = 92
+SCAN_MAX_PAGES = 6
+
+GEDCOM_VERSION = "5.5.1"
+GEDCOM_EXPORT_SOURCE = "Ancestory"
+GEDCOM_MAX_LINE_BYTES = 255
+
+WEB_SEARCH_MCP_TIMEOUT_SECONDS = 45
+WEB_SEARCH_MCP_TOOLS = ("search", "fetch", "read_doc")
+WEB_SEARCH_DEFAULT_ENGINES = ("google", "bing", "duckduckgo")
+
+# Playwright's sentinel for browser binaries installed alongside the package.
+PLAYWRIGHT_LOCAL_BROWSERS_PATH = "0"
