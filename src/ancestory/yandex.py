@@ -21,8 +21,12 @@ def build_client(settings: Settings) -> AsyncOpenAI:
     )
 
 
-def build_model(settings: Settings, client: AsyncOpenAI) -> OpenAIChatCompletionsModel:
-    return OpenAIChatCompletionsModel(model=settings.model, openai_client=client)
+def build_model(
+    settings: Settings, client: AsyncOpenAI
+) -> OpenAIChatCompletionsModel:
+    return OpenAIChatCompletionsModel(
+        model=settings.model, openai_client=client
+    )
 
 
 async def check_config(settings: Settings) -> None:

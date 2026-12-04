@@ -19,7 +19,9 @@ def _add_individual(document: GedcomDocument, person: Person) -> Element:
     return individual
 
 
-def _link_family_member(family: Element, person: Element, role: str) -> Element:
+def _link_family_member(
+    family: Element, person: Element, role: str
+) -> Element:
     add_link(family, role, person)
     return add_link(person, "FAMC" if role == "CHIL" else "FAMS", family)
 
@@ -32,7 +34,9 @@ def _add_family_members(
 ) -> None:
     relation = relationship.relation
     if relation in {"father", "mother"}:
-        _link_family_member(family, relative, "HUSB" if relation == "father" else "WIFE")
+        _link_family_member(
+            family, relative, "HUSB" if relation == "father" else "WIFE"
+        )
         child_link = _link_family_member(family, person, "CHIL")
         if relationship.pedigree:
             add_field(child_link, "PEDI", relationship.pedigree)
@@ -40,12 +44,16 @@ def _add_family_members(
         _link_family_member(family, person, "CHIL")
         _link_family_member(family, relative, "CHIL")
     else:
-        husband, wife = (relative, person) if relation == "husband" else (person, relative)
+        husband, wife = (
+            (relative, person) if relation == "husband" else (person, relative)
+        )
         _link_family_member(family, husband, "HUSB")
         _link_family_member(family, wife, "WIFE")
 
 
-def _add_citation(document: GedcomDocument, family: Element, source: Citation) -> None:
+def _add_citation(
+    document: GedcomDocument, family: Element, source: Citation
+) -> None:
     record = document.add_record("SOUR", id_prefix="S")
     add_field(record, "TITL", source.title)
     if source.url and is_http_url(source.url):
@@ -55,7 +63,9 @@ def _add_citation(document: GedcomDocument, family: Element, source: Citation) -
         add_field(citation, "PAGE", source.locator)
 
 
-def render_relationship(relationship: FamilyRelationship, sources: Sequence[Citation]) -> str:
+def render_relationship(
+    relationship: FamilyRelationship, sources: Sequence[Citation]
+) -> str:
     document = GedcomDocument()
     person = _add_individual(document, relationship.person)
     relative = _add_individual(document, relationship.relative)

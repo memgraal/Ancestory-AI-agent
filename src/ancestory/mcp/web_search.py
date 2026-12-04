@@ -18,8 +18,10 @@ from ancestory.constants import (
 
 @asynccontextmanager
 async def open_web_search_mcp() -> AsyncIterator[MCPServerStdio]:
-    # Chromium can still be releasing profile files when the MCP process exits.
-    with TemporaryDirectory(prefix="ancestory-web-search-", ignore_cleanup_errors=True) as directory:
+    # Chromium may still hold profile files when the MCP process exits.
+    with TemporaryDirectory(
+        prefix="ancestory-web-search-", ignore_cleanup_errors=True
+    ) as directory:
         async with MCPServerStdio(
             name="web_search",
             params={
@@ -29,7 +31,9 @@ async def open_web_search_mcp() -> AsyncIterator[MCPServerStdio]:
                 "env": {
                     "SEARCH_MCP_CONFIG_DIR": directory,
                     "SEARCH_MCP_CACHE_DIR": directory,
-                    "SEARCH_MCP_DEFAULT_ENGINES": json.dumps(WEB_SEARCH_DEFAULT_ENGINES),
+                    "SEARCH_MCP_DEFAULT_ENGINES": json.dumps(
+                        WEB_SEARCH_DEFAULT_ENGINES
+                    ),
                     "SEARCH_MCP_RESCUE_ENABLED": "false",
                     "SEARCH_MCP_LOG_LEVEL": "WARNING",
                     "PLAYWRIGHT_BROWSERS_PATH": PLAYWRIGHT_LOCAL_BROWSERS_PATH,

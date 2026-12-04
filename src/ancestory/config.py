@@ -3,7 +3,11 @@
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from ancestory.constants import TEXT_ENCODING, YANDEX_MODEL_PATH, YANDEX_VISION_MODEL_PATH
+from ancestory.constants import (
+    TEXT_ENCODING,
+    YANDEX_MODEL_PATH,
+    YANDEX_VISION_MODEL_PATH,
+)
 
 
 class Settings(BaseSettings):
@@ -19,7 +23,9 @@ class Settings(BaseSettings):
 
     api_key: SecretStr = Field(min_length=1)
     folder_id: str = Field(min_length=1)
-    vision_model_path: str = Field(default=YANDEX_VISION_MODEL_PATH, min_length=1)
+    vision_model_path: str = Field(
+        default=YANDEX_VISION_MODEL_PATH, min_length=1
+    )
 
     @field_validator("api_key", mode="before")
     @classmethod

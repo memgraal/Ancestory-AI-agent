@@ -12,7 +12,9 @@ class VerificationReport(BaseModel):
     relationships: list[FamilyRelationship]
 
 
-def build_verifier_agent(model: str | Model, *, for_export: bool = False) -> Agent[None]:
+def build_verifier_agent(
+    model: str | Model, *, for_export: bool = False
+) -> Agent[None]:
     return Agent(
         name="verifier",
         model=model,

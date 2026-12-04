@@ -7,7 +7,7 @@ from ancestory.constants import TEXT_ENCODING
 
 
 def read_rule(filename: str) -> str:
-    """Read a Markdown instruction or template bundled with the agents."""
+    """Read a Markdown instruction or template for the agents."""
     rule = files("ancestory.agents").joinpath("rules").joinpath(filename)
     content = rule.read_text(encoding=TEXT_ENCODING).strip()
     if not content:

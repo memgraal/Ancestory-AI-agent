@@ -14,31 +14,42 @@ from ancestory.constants import (
 
 
 def _line_chunk(value: str, available_bytes: int) -> str:
-    chunk = value.encode(TEXT_ENCODING)[:available_bytes].decode(TEXT_ENCODING, errors="ignore")
+    chunk = value.encode(TEXT_ENCODING)[:available_bytes].decode(
+        TEXT_ENCODING, errors="ignore"
+    )
     if len(chunk) == len(value):
         return chunk
 
     boundary = len(chunk)
     while boundary > 1:
-        # Importers can drop spaces at CONC boundaries or split an escaped @.
+        # Keep spaces and escaped @ intact at CONC breaks.
         trailing_at = boundary - len(value[:boundary].rstrip("@"))
-        if " " not in value[boundary - 1:boundary + 1] and trailing_at % 2 == 0:
+        if (
+            " " not in value[boundary - 1 : boundary + 1]
+            and trailing_at % 2 == 0
+        ):
             break
         boundary -= 1
     return value[:boundary]
 
 
-def _append_element(parent: Element, tag: str, value: str = "", pointer: str = "") -> Element:
+def _append_element(
+    parent: Element, tag: str, value: str = "", pointer: str = ""
+) -> Element:
     level = parent.get_level() + 1
-    element = parent.add_child_element(Element(level, pointer, tag, "", multi_line=False))
+    element = parent.add_child_element(
+        Element(level, pointer, tag, "", multi_line=False)
+    )
     line = element
     while value:
         prefix_bytes = len(line.to_gedcom_string().encode(TEXT_ENCODING)) + 1
         chunk = _line_chunk(value, GEDCOM_MAX_LINE_BYTES - prefix_bytes)
         line.set_value(chunk)
-        value = value[len(chunk):]
+        value = value[len(chunk) :]
         if value:
-            line = element.add_child_element(Element(level + 1, "", "CONC", "", multi_line=False))
+            line = element.add_child_element(
+                Element(level + 1, "", "CONC", "", multi_line=False)
+            )
     return element
 
 

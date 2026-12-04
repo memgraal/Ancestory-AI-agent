@@ -26,5 +26,5 @@ WEB_SEARCH_MCP_TIMEOUT_SECONDS = 45
 WEB_SEARCH_MCP_TOOLS = ("search", "fetch", "read_doc")
 WEB_SEARCH_DEFAULT_ENGINES = ("google", "bing", "duckduckgo")
 
-# Playwright's sentinel for browser binaries installed alongside the package.
+# Playwright's sentinel for browsers installed alongside the package.
 PLAYWRIGHT_LOCAL_BROWSERS_PATH = "0"

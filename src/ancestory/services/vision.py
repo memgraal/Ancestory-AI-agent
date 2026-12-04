@@ -19,10 +19,12 @@ async def _analyze(
 ) -> str:
     content: list[ChatCompletionContentPartParam] = []
     for label, url in images:
-        content.extend((
-            {"type": "text", "text": label},
-            {"type": "image_url", "image_url": {"url": url}},
-        ))
+        content.extend(
+            (
+                {"type": "text", "text": label},
+                {"type": "image_url", "image_url": {"url": url}},
+            )
+        )
     response = await client.chat.completions.create(
         model=model,
         messages=[
@@ -31,7 +33,9 @@ async def _analyze(
         ],
         max_tokens=VISION_MAX_OUTPUT_TOKENS,
     )
-    if not response.choices or not (text := (response.choices[0].message.content or "").strip()):
+    if not response.choices or not (
+        text := (response.choices[0].message.content or "").strip()
+    ):
         raise ValueError("Визуальная модель вернула пустой результат.")
     if response.choices[0].finish_reason == "length":
         text += "\n\n[Ответ модели обрезан лимитом.]"
@@ -39,16 +43,23 @@ async def _analyze(
 
 
 async def read_scan(
-    client: AsyncOpenAI, model: str, path: Path, pages: Sequence[int] = (),
+    client: AsyncOpenAI,
+    model: str,
+    path: Path,
+    pages: Sequence[int] = (),
 ) -> dict[int, str]:
     instructions = read_rule("scan_reader.md")
     return {
-        number: await _analyze(client, model, instructions, [(f"Страница {number}", url)])
+        number: await _analyze(
+            client, model, instructions, [(f"Страница {number}", url)]
+        )
         for number, url in load_scan_pages(path, pages).items()
     }
 
 
-async def compare_photos(client: AsyncOpenAI, model: str, first: Path, second: Path) -> str:
+async def compare_photos(
+    client: AsyncOpenAI, model: str, first: Path, second: Path
+) -> str:
     return await _analyze(
         client,
         model,

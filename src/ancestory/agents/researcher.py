@@ -1,4 +1,4 @@
-"""Search open web sources and the archive index through connected tools."""
+"""Search the web and archive index through connected tools."""
 
 from collections.abc import Sequence
 
@@ -21,5 +21,7 @@ def build_researcher_agent(
         model=model,
         mcp_servers=[*archive_servers, *web_servers],
         tools=[*web_tools, draft_archive_request],
-        instructions="\n\n".join((read_rule("researcher.md"), read_rule("kinship_sources.md"))),
+        instructions="\n\n".join(
+            (read_rule("researcher.md"), read_rule("kinship_sources.md"))
+        ),
     )
