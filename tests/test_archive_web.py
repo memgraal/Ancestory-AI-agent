@@ -52,7 +52,8 @@ class ArchiveTest(unittest.IsolatedAsyncioTestCase):
             calls.append(agent.name)
             if agent.name == "archive_researcher":
                 await agent.mcp_servers[0].call_tool("search_archive", {"query": "Никольское 1900"})
-                output = Candidates(page_ids=["1", "2", "3"])
+                self.assertIsNone(agent.output_type)
+                output = Candidates(page_ids=["1", "2", "3"]).model_dump_json()
             else:
                 self.assertEqual(["1", "2"], [item["id"] for item in json.loads(inputs)["pages"]])
                 output = Verdict(
@@ -102,6 +103,13 @@ class ArchiveTest(unittest.IsolatedAsyncioTestCase):
         finding = present_verdict(verdict, [record])
         self.assertEqual(["William F. Merrill", "Lizzie W. Marston", "Ethel Eliza Merrill"],
                          [person.name for person in finding.people])
+        extra_comparison = verdict.model_validate({
+            **verdict.model_dump(),
+            "comparison": {"status": "likely_same", "explanation": "Одна запись", "fields": []},
+        })
+        single = present_verdict(extra_comparison, [record])
+        self.assertIsNone(single.comparison)
+        self.assertEqual(finding.people, single.people)
         verdict.father = "Invented Name"
         self.assertNotIn("Invented Name", [p.name for p in present_verdict(verdict, [record]).people])
 

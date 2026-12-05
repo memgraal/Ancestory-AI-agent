@@ -54,6 +54,12 @@ class Candidates(BaseModel):
     page_ids: list[str]
 
 
+def parse_candidates(output: str) -> Candidates:
+    text = output.strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.DOTALL | re.IGNORECASE)
+    return Candidates.model_validate_json(fenced[1] if fenced else text)
+
+
 class CitationAssessment(BaseModel):
     page_id: str
     evidence: str
@@ -144,9 +150,7 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
     comparison = verdict.comparison if len(sources) >= 2 else None
     people: list[Person] = []
     parentage_page = index.get(verdict.parentage_page_id or "")
-    no_conflict = verdict.comparison is None or (
-        comparison is not None and comparison.status == "likely_same"
-    )
+    no_conflict = verdict.comparison is None or verdict.comparison.status == "likely_same"
     if (parentage_page and parentage_page.id in sources and no_conflict
             and verdict.child and _named_in(parentage_page, verdict.child)):
         for key, name, role in (("father", verdict.father, "Отец"), ("mother", verdict.mother, "Мать")):
@@ -176,15 +180,15 @@ async def research_archive(settings: Settings, path: Path, archive: Archive, que
                     " Вызови search_archive. Ищи по вариантам имени, места и года. "
                     "Для англоязычных источников ищи имя и место латиницей. "
                     "Верни до шести идентификаторов найденных страниц, включая тёзок и независимые записи. "
-                    "Не придумывай идентификаторы; если ничего нет, верни пустой список."
+                    'Формат финального ответа: только JSON вида {"page_ids":["id1","id2"]}. '
+                    'Не придумывай идентификаторы; если ничего нет, верни {"page_ids":[]}.'
                 ),
-                output_type=Candidates,
                 model_settings=ModelSettings(max_tokens=700, parallel_tool_calls=False),
             )
             result = await Runner.run(researcher, json.dumps({"question": question}, ensure_ascii=False),
                                       max_turns=5, run_config=_RUN_CONFIG, hooks=ResearchHooks())
             _log_usage(researcher.name, result)
-            candidates = result.final_output_as(Candidates, raise_if_incorrect_type=True)
+            candidates = parse_candidates(result.final_output_as(str, raise_if_incorrect_type=True))
             pages = [archive.pages[page_id] for page_id in dict.fromkeys(candidates.page_ids[:6])
                      if page_id in server.retrieved_ids and page_id in archive.pages]
         if not pages:
@@ -197,11 +201,16 @@ async def research_archive(settings: Settings, path: Path, archive: Archive, que
                 "Один год (например, из вычисления по возрасту), одна буква в топониме или фамилии — "
                 "не решающий признак. Для likely_same нужны независимые совпадения: родители, "
                 "супруг, приход и хронология. Не выводи проценты. Если устойчивые признаки различаются, "
-                "верни different; если их мало, insufficient. При отсутствии сравнимых записей "
-                "верни comparison=null. Если одна страница прямо называет ребёнка и его родителя "
-                "в одной записи, укажи её ID в parentage_page_id, добавь её в citations и передай "
-                "имена точно как в источнике (не переводи), даже если comparison=null. "
-                "Если есть только совпадающие имена в разных строках, parentage_page_id=null. "
+                "верни different; если их мало, insufficient. Comparison — только сравнение "
+                "не менее двух записей об одном предполагаемом человеке, иначе comparison=null. "
+                "Если в одной записи прямо названы родители человека, "
+                "заполни child именем этого человека, даже если это взрослый жених или невеста. "
+                "Заполни father и mother по графе об их родителях, не по строке второго супруга. "
+                "Укажи ID этой страницы в parentage_page_id и в citations, даже если comparison=null. "
+                "Поля child, father и mother копируй посимвольно из документа, оставляй латиницу "
+                "и инициалы, если они есть. Перевод допустим только в summary. Title — краткое название "
+                "вывода по-русски, а не заголовок документа. Если есть только совпадающие имена "
+                "в разных строках, parentage_page_id=null. "
                 "Не выдумывай имена родителей."
             ),
             output_type=Verdict,

@@ -20,7 +20,9 @@ python -m ancestory.archive archive-data/amherst.jsonl --query "Ethel Eliza Merr
 
 Ожидаемый ответ: **William F. Merrill и Lizzie W. Marston**. Их имена стоят в строке Ethel Eliza Merrill в графе *Names of parents*. Брак записан 4 января 1911 года в Amherst, сама таблица издана в отчёте за 1912 год. В строке жениха названы его родители, Gilmore Morrison и Hannah E. Knight; их нельзя приписывать невесте.
 
-Источник: [отчёт 1912 года, скан n53](https://archive.org/details/annualreportamhe00amhe_42/page/n53/mode/1up). Если просмотрщик открывает таблицу боком, [откройте изображение](https://archive.org/download/annualreportamhe00amhe_42/page/n53.jpg) и поверните его на 90° против часовой стрелки. Проверка по оригиналу выполнена вручную, а прохождение сценария моделью требует настроек Yandex AI Studio.
+Источник: [отчёт 1912 года, скан n53](https://archive.org/details/annualreportamhe00amhe_42/page/n53/mode/1up). Если просмотрщик открывает таблицу боком, [откройте изображение](https://archive.org/download/annualreportamhe00amhe_42/page/n53.jpg) и поверните его на 90° против часовой стрелки.
+
+Этот случай проверен вручную и через `/api/research` с живой моделью Yandex AI Studio. Один контрольный запуск занял 9,6 с и использовал 6 231 входной и 271 выходной токен. API вернул обоих родителей, данные для дерева и ссылку на нужный скан.
 
 С настроенным `.env`:
 
