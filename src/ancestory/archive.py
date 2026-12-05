@@ -4,7 +4,7 @@ import argparse
 import json
 import re
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
@@ -25,6 +25,8 @@ class ArchivePage(BaseModel):
     locator: Annotated[str, Field(min_length=1, max_length=200)]
     text: Annotated[str, Field(min_length=1, max_length=MAX_PAGE_CHARS)]
     url: Annotated[str, Field(max_length=1000)] | None = None
+    kind: Literal["record", "reference"] = "record"
+    search_aliases: Annotated[str, Field(max_length=180, exclude=True)] = ""
 
     @field_validator("url")
     @classmethod
@@ -37,7 +39,8 @@ class ArchivePage(BaseModel):
 
 
 def _tokens(text: str) -> set[str]:
-    return set(_TOKEN.findall(text.casefold().replace("ё", "е")))
+    normalized = text.casefold().translate(str.maketrans({"ё": "е", "ѣ": "е", "і": "и", "ѳ": "ф"}))
+    return {word.rstrip("ъ") for word in _TOKEN.findall(normalized)}
 
 
 def _one_edit(left: str, right: str) -> bool:
@@ -62,7 +65,7 @@ class Archive:
         if len(self.pages) != len(pages):
             raise ValueError("Duplicate archive page ID")
         self.index = {
-            page.id: _tokens(f"{page.title} {page.locator} {page.text}") for page in pages
+            page.id: _tokens(f"{page.title} {page.locator} {page.text} {page.search_aliases}") for page in pages
         }
 
     @classmethod
@@ -81,7 +84,7 @@ class Archive:
         return cls(pages)
 
     def search(self, query: str, limit: int = MAX_RESULTS) -> list[ArchivePage]:
-        terms = _tokens(query[:1500]) - _STOP
+        terms = _tokens(query[:360]) - _STOP
         words = {term for term in terms if len(term) >= 3 and term.isalpha()}
         years = {int(term) for term in terms if len(term) == 4 and term.isdecimal()}
         ranked = []

@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -17,8 +18,10 @@ from starlette.routing import Route
 
 from ancestory.archive import Archive
 from ancestory.config import Settings
+from ancestory.internet_archive import EXAMPLE_QUERY
+from ancestory.memorial import record_id
 from ancestory.services.archive_demo import FIRST_QUESTION, SAME, SECOND_QUESTION, research_demo
-from ancestory.services.archive_research import research_archive
+from ancestory.services.archive_research import ArchiveToolFailure, archive_transport, research_archive
 
 logger = logging.getLogger(__name__)
 _LOCAL_HOSTS = ["localhost", "127.0.0.1"]
@@ -30,15 +33,35 @@ class ResearchRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1500)
 
 
-def create_app(archive_path: Path | None = None, settings: Settings | None = None) -> Starlette:
+def create_app(
+    archive_path: Path | None = None, settings: Settings | None = None, *, internet_archive: bool = False,
+    memorial_records: tuple[str, ...] = (),
+) -> Starlette:
+    if len(memorial_records) > 8:
+        raise ValueError("Можно выбрать до восьми карточек")
+    memorial_records = tuple(dict.fromkeys(record_id(value) for value in memorial_records))
     if archive_path is not None:
         archive_path = archive_path.resolve()
-    archive = Archive.load(archive_path) if archive_path else None
+        Archive.load(archive_path)
+    archive_mode = archive_path is not None or internet_archive or bool(memorial_records)
     active = asyncio.Semaphore(2)
 
+    @asynccontextmanager
+    async def lifespan(app: Starlette):
+        if not internet_archive and not memorial_records:
+            yield
+            return
+        async with archive_transport(
+            archive_path, internet_archive=internet_archive, memorial_records=memorial_records,
+        ) as shared:
+            app.state.archive_transport = shared
+            yield
+
     async def status(_request: Request) -> JSONResponse:
-        if archive is not None:
-            return JSONResponse({"mode": "archive", "seed": None, "suggestions": []})
+        if archive_mode:
+            return JSONResponse({
+                "mode": "archive", "seed": None, "suggestions": [EXAMPLE_QUERY] if internet_archive else [],
+            })
         return JSONResponse({
             "mode": "demo",
             "seed": {"id": "demo-first", "question": FIRST_QUESTION, "finding": SAME.model_dump(mode="json")},
@@ -66,12 +89,19 @@ def create_app(archive_path: Path | None = None, settings: Settings | None = Non
         except ValidationError:
             return JSONResponse({"error": "Введите вопрос длиной до 1500 символов."}, status_code=422)
         try:
-            if archive is not None and archive_path is not None and settings is not None:
+            if archive_mode and settings is not None:
                 if active.locked():
                     return JSONResponse({"error": "Уже идут два исследования. Повторите чуть позже."}, status_code=429)
                 async with active:
-                    finding = await asyncio.wait_for(research_archive(settings, archive_path, archive, question), 90)
-            elif archive is None:
+                    finding = await asyncio.wait_for(
+                        research_archive(
+                            settings, archive_path, question, internet_archive=internet_archive,
+                            shared=getattr(request.app.state, "archive_transport", None),
+                            memorial_records=memorial_records,
+                        ),
+                        90,
+                    )
+            elif not archive_mode:
                 finding = research_demo(question)
             else:
                 return JSONResponse({"error": "Не заданы настройки Yandex AI Studio."}, status_code=503)
@@ -86,12 +116,16 @@ def create_app(archive_path: Path | None = None, settings: Settings | None = Non
         except TimeoutError:
             logger.warning("research_error=timeout")
             return JSONResponse({"error": "Поиск занял слишком много времени."}, status_code=504)
+        except ArchiveToolFailure:
+            logger.warning("research_error=archive_tool")
+            return JSONResponse({"error": "Не удалось получить сведения из архива. Повторите позже."},
+                                status_code=502)
         except Exception as error:
             logger.warning("research_error=%s", type(error).__name__)
             return JSONResponse({"error": "Архивный поиск сейчас недоступен."}, status_code=502)
         return JSONResponse(finding.model_dump(mode="json"))
 
-    app = Starlette(routes=[
+    app = Starlette(lifespan=lifespan, routes=[
         Route("/api/status", status),
         Route("/api/research", ask, methods=["POST"]),
     ])
@@ -102,10 +136,16 @@ def create_app(archive_path: Path | None = None, settings: Settings | None = Non
 def main() -> None:
     parser = argparse.ArgumentParser(description="Локальный API веб-интерфейса")
     parser.add_argument("--archive", type=Path, help="Индекс архивных страниц в формате JSONL")
+    parser.add_argument("--internet-archive", action="store_true", help="Искать также в открытом издании")
+    parser.add_argument(
+        "--memorial-record", action="append", type=record_id, default=[], metavar="ID",
+        help="Прочитать конкретную публичную карточку ОБД «Мемориал» (до восьми)",
+    )
     args = parser.parse_args()
     try:
-        settings = Settings() if args.archive else None
-        app = create_app(args.archive, settings)
+        settings = Settings() if args.archive or args.internet_archive or args.memorial_record else None
+        app = create_app(args.archive, settings, internet_archive=args.internet_archive,
+                         memorial_records=tuple(args.memorial_record))
     except ValidationError:
         parser.exit(2, "Для архивного режима заполните YANDEX_API_KEY и YANDEX_FOLDER_ID в .env.\n")
     except (OSError, ValueError):

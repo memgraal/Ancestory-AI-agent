@@ -1,5 +1,6 @@
 import { ArrowUpRightIcon, CornersOutIcon, FileTextIcon, GitForkIcon } from '@phosphor-icons/react'
 import type { Finding, Person, Source } from '../types'
+import { optionalText } from '../text'
 import { Skeleton } from './UI'
 
 function PersonCard({ person }: { person: Person }) {
@@ -23,11 +24,37 @@ export function Tree({ people }: { people: Person[] }) {
 }
 
 export function TreeContent({ finding }: { finding: Finding }) {
+  const caution = optionalText(finding.caution)
   return <>
-    <Tree people={finding.people} />
+    {finding.people.length > 0 && <Tree people={finding.people} />}
+    <HypothesisTree finding={finding} detailed />
     <p className="tree-legend"><span aria-hidden /> Связь требует проверки</p>
-    {finding.caution && <p className="modal-copy">{finding.caution}</p>}
+    {caution && <p className="modal-copy">{caution}</p>}
   </>
+}
+
+function HypothesisTree({ finding, detailed = false }: { finding: Finding; detailed?: boolean }) {
+  const hints = finding.hypotheses ?? []
+  if (!hints.length) return null
+  return <section className="hypothesis-tree" aria-label="Неподтверждённые семейные связи">
+    <h4>Возможные связи</h4>
+    <ul>{hints.slice(0, detailed ? hints.length : 3).map((hint) =>
+      <li key={`${hint.relation}-${hint.source_ids.join('-')}`}>
+        <div className="hypothesis-pair">
+          <strong title={hint.first}>{hint.first}</strong>
+          <span>{hint.relation === 'siblings' ? 'Возможные братья' : 'Возможный отец → сын'}</span>
+          <strong title={hint.second}>{hint.second}</strong>
+        </div>
+        {detailed && <>
+          <p>{hint.reason}</p>
+          <div className="hypothesis-sources">{hint.source_ids.map((id) => {
+            const source = finding.sources.find((item) => item.id === id)
+            return source?.url && <a key={id} href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>
+          })}</div>
+        </>}
+      </li>)}
+    </ul>
+  </section>
 }
 
 export function SourceContent({ source, demo }: { source: Source; demo: boolean }) {
@@ -49,6 +76,7 @@ export function Evidence({ finding, loading, failed, expanded, demo, onTree, onS
   onTree: (finding: Finding) => void; onSource: (source: Source) => void; onAsk: () => void; onRetry?: () => void
 }) {
   const people = finding?.people ?? []
+  const hasTree = people.length > 0 || Boolean(finding?.hypotheses?.length)
   const sources = finding?.sources ?? []
   return <aside className={`evidence${expanded ? ' expanded' : ''}`} id="workspace-evidence"
     aria-labelledby="evidence-title" aria-busy={loading}>
@@ -63,14 +91,15 @@ export function Evidence({ finding, loading, failed, expanded, demo, onTree, onS
     <section className="evidence-section">
       <header className="section-header">
         <h3><GitForkIcon size={18} aria-hidden /> Семейное дерево</h3>
-        {!loading && finding && people.length > 0 && <button className="icon-button" aria-label="Увеличить дерево"
+        {!loading && finding && hasTree && <button className="icon-button" aria-label="Увеличить дерево"
           title="Увеличить дерево" onClick={() => onTree(finding)}><CornersOutIcon size={17} aria-hidden /></button>}
       </header>
       {loading ? <div className="tree-grid tree-skeleton" aria-label="Загрузка дерева" role="status">
         <div className="generation"><Skeleton /><Skeleton /></div><div className="tree-lines" />
         <div className="generation child"><Skeleton /></div>
-      </div> : people.length ? <>
-        <Tree people={people} />
+      </div> : finding && hasTree ? <>
+        {people.length > 0 && <Tree people={people} />}
+        <HypothesisTree finding={finding} />
         <p className="tree-legend"><span aria-hidden /> Связь требует проверки</p>
       </> : <div className="empty-panel">
         <p>Пока нет связей для дерева.</p>

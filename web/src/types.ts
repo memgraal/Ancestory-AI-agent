@@ -14,9 +14,19 @@ export interface Person {
   years: string
 }
 
+export interface KinshipHypothesis {
+  first: string
+  second: string
+  relation: 'siblings' | 'father'
+  reason: string
+  source_ids: [string, string]
+}
+
 export interface Finding {
   title: string
   summary: string
+  unavailable_sources?: string[]
+  hypotheses?: KinshipHypothesis[]
   caution?: string | null
   comparison?: {
     status: 'likely_same' | 'different' | 'insufficient'

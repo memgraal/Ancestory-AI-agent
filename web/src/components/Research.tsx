@@ -4,6 +4,7 @@ import {
 } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Dialogue, Finding, Source, Turn } from '../types'
+import { optionalText } from '../text'
 import { ErrorState, Skeleton } from './UI'
 
 export function ResearchHeading({ dialogue }: { dialogue: Dialogue }) {
@@ -49,17 +50,23 @@ function Answer({ turn, demo, onSource, onSave }: {
   turn: Turn; demo: boolean; onSource: (source: Source) => void; onSave: (text: string) => void
 }) {
   const { finding } = turn
+  const caution = optionalText(finding.caution)
   return <article className="answer">
     <div className="answer-label">
       <span className="assistant-mark"><GitForkIcon size={16} weight="bold" aria-hidden /></span>
       <strong>Ancestory</strong><span className="answer-divider" /><span>Разбор записей</span>
     </div>
     <div className="answer-card">
-      {finding.people.length > 0 && <span className="hypothesis"><span aria-hidden /> Гипотеза</span>}
+      {(finding.people.length > 0 || Boolean(finding.hypotheses?.length)) &&
+        <span className="hypothesis"><span aria-hidden /> Гипотезы требуют проверки</span>}
       <h2>{finding.title}</h2>
       <p className="answer-summary">{finding.summary}</p>
       {finding.comparison && <RecordComparison comparison={finding.comparison} />}
-      {finding.caution && <p className="caution"><InfoIcon size={17} aria-hidden /><span>{finding.caution}</span></p>}
+      {caution && <p className="caution"><InfoIcon size={17} aria-hidden /><span>{caution}</span></p>}
+      {!!finding.unavailable_sources?.length && <p className="caution">
+        <InfoIcon size={17} aria-hidden />
+        <span>Не удалось проверить: {finding.unavailable_sources.join(', ')}.</span>
+      </p>}
       {finding.sources.length > 0 && <footer className="answer-actions">
         <div className="citations">
           {finding.sources.map((source, index) => <button key={source.id} className="citation"

@@ -40,7 +40,7 @@ class ArchiveTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(["search_archive"], [tool.name for tool in tools])
                 result = await server.call_tool("search_archive", {"query": "Никольское 1900"})
                 self.assertFalse(result.is_error)
-                self.assertEqual({"1", "2"}, server.retrieved_ids)
+                self.assertEqual({"1", "2"}, set(server.retrieved_pages))
 
     async def test_live_handoff_uses_only_pages_returned_by_mcp(self):
         pages = [page("1", "Анна Петрова, 1900, Никольское"),
@@ -73,7 +73,7 @@ class ArchiveTest(unittest.IsolatedAsyncioTestCase):
             path.write_text("\n".join(record.model_dump_json() for record in pages), encoding="utf-8")
             with patch("ancestory.services.archive_research.Runner.run", side_effect=run):
                 settings = Settings(api_key="test-key", folder_id="test-folder")
-                finding = await research_archive(settings, path, Archive.load(path), "Никольское 1900")
+                finding = await research_archive(settings, path, "Никольское 1900")
         self.assertEqual(["archive_researcher", "archive_verifier"], calls)
         self.assertEqual(["1", "2"], [source.id for source in finding.sources])
 
