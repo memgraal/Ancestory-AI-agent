@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from ancestory.archive import ArchivePage
 from ancestory.archive_search import ArchiveSearchResult
 from ancestory.config import Settings
+from ancestory.family_request import extract_family_clue
 from ancestory.memorial import compare_fields
 from ancestory.memorial_kinship import KinshipHypothesis, memorial_hypotheses
 from ancestory.yandex import build_client, build_model
@@ -251,15 +252,17 @@ async def research_archive(
     settings: Settings, path: Path | None, question: str, *, internet_archive: bool = False,
     shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
 ) -> Finding:
-    family_question = bool(_FAMILY_QUESTION.search(question))
+    family_clue = extract_family_clue(question)
+    family_question = family_clue is not None or bool(_FAMILY_QUESTION.search(question))
+    model_question = family_clue.public_question() if family_clue else question
     async with build_client(settings) as client:
         model = build_model(settings, client)
         async with ArchiveSession(
             path, internet_archive=internet_archive, shared=shared, memorial_records=memorial_records,
         ) as server:
             if family_question and memorial_records:
-                # “Эти люди” can refer to the cards selected for this session, without a surname.
-                await server.call_tool("search_archive", {"query": "Мемориал", "limit": 8})
+                query = family_clue.surname if family_clue else "Мемориал"
+                await server.call_tool("search_archive", {"query": query, "limit": 8})
             researcher = Agent(
                 name="archive_researcher", model=model, mcp_servers=[server],
                 instructions=_RULES + (
@@ -280,7 +283,7 @@ async def research_archive(
             if family_question and memorial_records and path is None and not internet_archive:
                 chosen = dict.fromkeys(server.retrieved_pages)
             else:
-                result = await Runner.run(researcher, json.dumps({"question": question}, ensure_ascii=False),
+                result = await Runner.run(researcher, json.dumps({"question": model_question}, ensure_ascii=False),
                                           max_turns=5, run_config=_RUN_CONFIG, hooks=ResearchHooks())
                 _log_usage(researcher.name, result)
                 candidates = parse_candidates(result.final_output_as(str, raise_if_incorrect_type=True))
@@ -303,6 +306,8 @@ async def research_archive(
             name="archive_verifier", model=model,
             instructions=_RULES + (
                 " Сопоставь только переданные страницы. Цитируй их по page_id. "
+                "Не перечисляй топоним из вопроса как найденный в архиве, если его нет в переданных страницах. "
+                "Разные написания места сравни, но не объявляй их одним селом без подтверждения. "
                 "Копии одного архивного документа не считай независимыми записями. "
                 "Если kind=reference, это справочник или электронная карточка, а не оригинал: "
                 "используй указанные сведения, не как доказательство родства. "
@@ -329,7 +334,7 @@ async def research_archive(
             output_type=Verdict,
             model_settings=ModelSettings(max_tokens=1500),
         )
-        inputs = {"question": question, "pages": [page.model_dump(exclude={"url"}) for page in pages]}
+        inputs = {"question": model_question, "pages": [page.model_dump(exclude={"url"}) for page in pages]}
         result = await Runner.run(verifier, json.dumps(inputs, ensure_ascii=False),
                                   max_turns=2, run_config=_RUN_CONFIG)
         _log_usage(verifier.name, result)

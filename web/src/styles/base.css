@@ -59,9 +59,7 @@ svg { flex: 0 0 auto; vertical-align: middle; }
 .modal-copy + blockquote { margin-top: 12px; }
 .modal blockquote { background: var(--panel); border-left: 2px solid var(--rule); padding: 13px 15px; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 17px; }
-.source-content h3 { font-size: 13px; margin: 17px 0 6px; }
 .source-link { margin-top: 14px; color: var(--accent); text-decoration: none; }
-.modal .tree-legend { margin-bottom: 12px; }
 .notes > .button { margin-top: 12px; }
 .note-form { margin-top: 12px; }
 .note-form label { display: block; font-size: 12px; font-weight: 800; margin-bottom: 5px; }

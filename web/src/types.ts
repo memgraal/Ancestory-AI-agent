@@ -43,6 +43,11 @@ export interface Turn {
   finding: Finding
 }
 
+export interface SelectedSource {
+  turnId: string
+  sourceId: string
+}
+
 export interface Dialogue {
   id: string
   title: string

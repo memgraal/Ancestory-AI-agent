@@ -3,8 +3,9 @@ import {
   InfoIcon, MapPinIcon, UserIcon,
 } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { Dialogue, Finding, Source, Turn } from '../types'
+import type { Dialogue, Finding, SelectedSource, Turn } from '../types'
 import { optionalText } from '../text'
+import { HypothesisDetails, InlineSource } from './FindingDetails'
 import { ErrorState, Skeleton } from './UI'
 
 export function ResearchHeading({ dialogue }: { dialogue: Dialogue }) {
@@ -46,11 +47,13 @@ function RecordComparison({ comparison }: { comparison: NonNullable<Finding['com
   </section>
 }
 
-function Answer({ turn, demo, onSource, onSave }: {
-  turn: Turn; demo: boolean; onSource: (source: Source) => void; onSave: (text: string) => void
+function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave }: {
+  turn: Turn; demo: boolean; sourceId?: string; onSource: (id: string) => void
+  onCloseSource: () => void; onSave: (text: string) => void
 }) {
   const { finding } = turn
   const caution = optionalText(finding.caution)
+  const activeSource = finding.sources.find(({ id }) => id === sourceId)
   return <article className="answer">
     <div className="answer-label">
       <span className="assistant-mark"><GitForkIcon size={16} weight="bold" aria-hidden /></span>
@@ -62,6 +65,7 @@ function Answer({ turn, demo, onSource, onSave }: {
       <h2>{finding.title}</h2>
       <p className="answer-summary">{finding.summary}</p>
       {finding.comparison && <RecordComparison comparison={finding.comparison} />}
+      <HypothesisDetails finding={finding} onSource={onSource} />
       {caution && <p className="caution"><InfoIcon size={17} aria-hidden /><span>{caution}</span></p>}
       {!!finding.unavailable_sources?.length && <p className="caution">
         <InfoIcon size={17} aria-hidden />
@@ -70,7 +74,7 @@ function Answer({ turn, demo, onSource, onSave }: {
       {finding.sources.length > 0 && <footer className="answer-actions">
         <div className="citations">
           {finding.sources.map((source, index) => <button key={source.id} className="citation"
-            title={source.title} onClick={() => onSource(source)}>
+            title={source.title} aria-expanded={source.id === sourceId} onClick={() => onSource(source.id)}>
             <span className="citation-no">{String(index + 1).padStart(2, '0')}</span>
             <span className="truncate">{source.title}</span>
           </button>)}
@@ -80,16 +84,19 @@ function Answer({ turn, demo, onSource, onSave }: {
           <BookmarkSimpleIcon size={18} aria-hidden />
         </button>
       </footer>}
+      {activeSource && <InlineSource source={activeSource} demo={demo} onClose={onCloseSource} />}
     </div>
   </article>
 }
 
 export interface Pending { question: string; state: 'loading' | 'error'; message?: string }
 
-export function Conversation({ dialogue, demo, suggestions, pending, onAsk, onRetry, onSource, onSave }: {
+export function Conversation({ dialogue, demo, suggestions, pending, selectedSource,
+  onAsk, onRetry, onSource, onCloseSource, onSave }: {
   demo: boolean; suggestions: string[]
-  dialogue: Dialogue; pending?: Pending; onAsk: (question: string) => void; onRetry: () => void
-  onSource: (source: Source) => void; onSave: (text: string) => void
+  dialogue: Dialogue; pending?: Pending; selectedSource: SelectedSource | null
+  onAsk: (question: string) => void; onRetry: () => void
+  onSource: (turnId: string, sourceId: string) => void; onCloseSource: () => void; onSave: (text: string) => void
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const userSubmitted = useRef(false)
@@ -114,7 +121,8 @@ export function Conversation({ dialogue, demo, suggestions, pending, onAsk, onRe
           </div>}
           {dialogue.turns.map((turn) => <div className="turn" key={turn.id}>
             <Question text={turn.question} />
-            <Answer turn={turn} demo={demo} onSource={onSource} onSave={onSave} />
+            <Answer turn={turn} demo={demo} sourceId={selectedSource?.turnId === turn.id ? selectedSource.sourceId : undefined}
+              onSource={(id) => onSource(turn.id, id)} onCloseSource={onCloseSource} onSave={onSave} />
           </div>)}
           {pending && <div className="turn">
             <Question text={pending.question} />

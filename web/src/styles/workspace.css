@@ -78,7 +78,21 @@
 .citations { display: flex; gap: 5px; flex-wrap: wrap; min-width: 0; }
 .citation { background: var(--paper); border: 1px solid var(--rule); border-radius: 5px; padding: 5px 7px; display: flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; font-size: 10px; font-weight: 800; }
 .citation:hover, .source-row:hover { background: #f0f1eb; }
+.citation[aria-expanded="true"] { border-color: #aeb8a7; background: var(--panel); }
 .citation-no { color: var(--mute); font-weight: 700; }
+.inline-hypotheses { margin-top: 12px; }
+.inline-hypotheses h3 { font-size: 13px; margin-bottom: 7px; }
+.inline-hypotheses li { border-top: 1px solid var(--rule); padding: 8px 0; }
+.inline-hypotheses li > strong { display: block; font-size: 12px; line-height: 1.5; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.inline-hypotheses li > p { font-size: 12px; color: var(--mute); line-height: 1.6; overflow-wrap: anywhere; }
+.inline-hypotheses li > .eyebrow { font-size: 9px; color: var(--accent); margin-bottom: 3px; }
+.inline-hypothesis-links { display: flex; flex-wrap: wrap; gap: 7px 12px; margin-top: 4px; }
+.inline-hypothesis-links .text-button { font-size: 11px; }
+.inline-source { margin-top: 10px; padding: 9px 12px; border: 1px solid var(--rule); border-radius: 7px; background: var(--panel); }
+.inline-source:focus-visible, .family-graph-viewport:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inline-source header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.inline-source h3 { font-size: 13px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.inline-source blockquote { margin: 7px 0; padding: 8px 10px; border-left: 2px solid var(--rule); color: var(--ink); font-size: 12px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
 .answer-skeleton .answer-card { display: grid; gap: 14px; padding-block: 22px; min-height: 174px; }
 .empty-chat { border: 1px dashed var(--rule); border-radius: 10px; text-align: center; padding: 28px 15px; color: var(--mute); }
 .empty-chat h2 { color: var(--ink); }
@@ -102,32 +116,24 @@
 .section-header { display: flex; justify-content: space-between; align-items: center; gap: 5px; min-height: 29px; margin-bottom: 7px; }
 .section-header h3 { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 850; }
 .section-header h3 svg { color: var(--accent); }
-.section-header .icon-button { width: 29px; height: 29px; }
 .tree-grid { padding: 12px 9px; border: 1px solid #eaebe5; border-radius: 7px; background: #f8f8f5; background-image: radial-gradient(circle, #d8dcd1 1px, transparent 1px); background-size: 12px 12px; }
 .generation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .generation.child { grid-template-columns: minmax(0, 53%); justify-content: center; }
-.person-card { display: flex; flex-direction: column; padding: 6px 7px; background: var(--paper); border: 1px solid #e0e3db; border-radius: 5px; min-width: 0; }
-.person-root { border-color: #aeb8a7; }
-.person-role { font-size: 8px; text-transform: uppercase; letter-spacing: .10em; font-weight: 850; color: var(--mute); margin-bottom: 2px; }
-.person-card strong { font-size: 11px; line-height: 1.45; }
-.person-card small { font-size: 9px; color: var(--mute); margin-top: 1px; }
 .tree-lines { position: relative; height: 23px; }
-.tree-lines::before { content: ''; position: absolute; inset: 0 25% 50%; border: 1px dashed #7b8b73; border-top: 0; }
-.tree-lines span { position: absolute; bottom: 0; left: 50%; height: 50%; border-left: 1px dashed #7b8b73; }
-.tree-lines.single::before { display: none; }
-.tree-lines.single span { height: 100%; }
 .tree-skeleton .skeleton { height: 54px; }
-.tree-legend { display: flex; align-items: center; gap: 7px; margin-top: 9px; font-size: 10px; color: var(--mute); }
-.tree-legend span { width: 16px; border-top: 1px dashed #61755b; }
-.hypothesis-tree h4 { margin: 0 0 8px; color: var(--mute); font-size: 11px; }
-.hypothesis-tree li + li { margin-top: 7px; }
-.hypothesis-tree li { border: 1px dashed var(--rule); border-radius: 6px; padding: 8px; }
-.hypothesis-pair { display: grid; gap: 4px; font-size: 11px; }
-.hypothesis-pair strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.hypothesis-pair span { color: var(--mute); padding-left: 7px; border-left: 1px dashed #61755b; }
-.hypothesis-tree p { font-size: 12px; color: var(--mute); margin-top: 6px; overflow-wrap: anywhere; }
-.hypothesis-sources { display: flex; flex-wrap: wrap; gap: 5px 10px; margin-top: 6px; }
-.hypothesis-sources a { font-size: 11px; color: var(--accent); overflow-wrap: anywhere; }
+.family-graph { margin: 0; }
+.family-graph-viewport { max-width: 100%; overflow-x: auto; padding: 0; }
+.family-graph-canvas { position: relative; margin-inline: auto; }
+.family-graph-canvas svg { position: absolute; inset: 0; }
+.family-edge { fill: none; stroke: #61755b; stroke-width: 1.5; stroke-linejoin: round; }
+.family-edge.siblings { stroke-dasharray: 4 3; }
+.family-arrow { fill: #61755b; }
+.family-node { position: absolute; display: flex; flex-direction: column; justify-content: center; padding: 5px 7px; border: 1px solid #aeb8a7; border-radius: 5px; background: var(--paper); }
+.family-node strong { font-size: 10px; line-height: 1.4; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.family-node small { color: var(--mute); font-size: 9px; }
+.family-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; font-size: 10px; color: var(--mute); }
+.family-legend span { display: inline-flex; gap: 4px; align-items: center; }
+.family-legend i { width: 13px; border-top: 1px dashed #61755b; }
 .source-count { border-radius: 4px; padding: 3px 5px; background: #f3f4ef; font-size: 10px; font-weight: 850; color: var(--mute); }
 .source-list { display: grid; gap: 5px; }
 .source-row { background: #fafaf7; border: 1px solid #edeee8; width: 100%; border-radius: 6px; display: flex; align-items: center; gap: 8px; padding: 8px; text-align: left; }

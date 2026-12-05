@@ -1,15 +1,14 @@
 import { FolderOpenIcon, ListIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Evidence, SourceContent, TreeContent } from './components/Evidence'
+import { Evidence } from './components/Evidence'
 import { Notes } from './components/Notes'
 import { AnswerSkeleton, Conversation, type Pending } from './components/Research'
 import { Brand, Sidebar } from './components/Sidebar'
 import { ErrorState, Modal, Skeleton } from './components/UI'
-import type { Finding, Source, Workspace, WorkspaceStatus } from './types'
+import type { SelectedSource, Workspace, WorkspaceStatus } from './types'
 import { clearWorkspace, fetchStatus, loadWorkspace, research, saveWorkspace } from './workspace'
 
-type Overlay = { kind: 'source'; source: Source } | { kind: 'tree'; finding: Finding }
-  | { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'reset' }
+type Overlay = { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'reset' }
 
 export function App() {
   const [workspace, setWorkspace] = useState<Workspace>()
@@ -18,6 +17,7 @@ export function App() {
   const [writeError, setWriteError] = useState(false)
   const [pending, setPending] = useState<Record<string, Pending>>({})
   const [overlay, setOverlay] = useState<Overlay | null>(null)
+  const [selectedSource, setSelectedSource] = useState<SelectedSource | null>(null)
   const [mobilePanel, setMobilePanel] = useState<'nav' | 'evidence' | null>(null)
   const current = useRef<Workspace | undefined>(undefined)
   const questionRef = useRef<Set<string>>(new Set())
@@ -95,13 +95,18 @@ export function App() {
       dialogues: [{ id, title: 'Новый диалог', turns: [] }, ...previous.dialogues],
     }))) {
       setMobilePanel(null)
+      setSelectedSource(null)
       requestAnimationFrame(() => document.getElementById('question')?.focus())
     }
   }
 
   const dialogue = workspace?.dialogues.find(({ id }) => id === workspace.activeId)
   const closeOverlay = () => { setOverlay(null); setWriteError(false) }
-  const openSource = (source: Source) => setOverlay({ kind: 'source', source })
+  const toggleSource = (turnId: string, sourceId: string) => {
+    setMobilePanel(null)
+    setSelectedSource((current) => current?.turnId === turnId && current.sourceId === sourceId
+      ? null : { turnId, sourceId })
+  }
   const focusQuestion = () => {
     setMobilePanel(null)
     document.getElementById('question')?.focus()
@@ -123,7 +128,7 @@ export function App() {
           <div className="notebook-divider" /><Skeleton className="boot-question" /><AnswerSkeleton />
         </div>
       </main>
-      <Evidence loading expanded={false} onTree={() => {}} onSource={() => {}} onAsk={() => {}} />
+      <Evidence loading expanded={false} onSource={() => {}} onAsk={() => {}} />
     </div>}
     {overlay?.kind === 'reset' && <Modal title="Сбросить локальные данные?" onClose={closeOverlay}>
       <p className="modal-copy">Диалоги и заметки в этом браузере будут удалены.</p>
@@ -140,11 +145,15 @@ export function App() {
 
   const task = pending[dialogue.id]
   const demo = status.mode === 'demo'
+  const latest = dialogue.turns.at(-1)
   return <div className="workspace">
     <Sidebar dialogues={workspace.dialogues} activeId={dialogue.id} expanded={mobilePanel === 'nav'}
       noteCount={workspace.notes.length} demo={demo} onNew={createDialogue} onNotes={() => setOverlay({ kind: 'notes' })}
       onSelect={(id) => {
-        if (commit((previous) => ({ ...previous, activeId: id }))) setMobilePanel(null)
+        if (commit((previous) => ({ ...previous, activeId: id }))) {
+          setMobilePanel(null)
+          setSelectedSource(null)
+        }
       }} />
     <main className="research">
       <header className="topbar">
@@ -167,17 +176,15 @@ export function App() {
       </div>}
       <Conversation key={dialogue.id} dialogue={dialogue} demo={demo} suggestions={status.suggestions}
         pending={task} onAsk={(question) => void ask(dialogue.id, question)}
-        onRetry={() => task && void ask(dialogue.id, task.question)} onSource={openSource}
+        onRetry={() => task && void ask(dialogue.id, task.question)} selectedSource={selectedSource}
+        onSource={toggleSource} onCloseSource={() => setSelectedSource(null)}
         onSave={(text) => setOverlay({ kind: 'save', text })} />
     </main>
-    <Evidence finding={dialogue.turns.at(-1)?.finding} demo={demo} loading={task?.state === 'loading'}
+    <Evidence finding={latest?.finding} demo={demo} loading={task?.state === 'loading'}
       failed={task?.state === 'error'} onRetry={() => task && void ask(dialogue.id, task.question)}
-      expanded={mobilePanel === 'evidence'} onTree={(finding) => setOverlay({ kind: 'tree', finding })}
-      onSource={openSource} onAsk={focusQuestion} />
-    {overlay && <Modal title={overlay.kind === 'source' ? overlay.source.title : overlay.kind === 'tree' ? 'Семейное дерево'
-      : overlay.kind === 'save' ? 'Сохранить заметку?' : 'Семейные заметки'} onClose={closeOverlay}>
-      {overlay.kind === 'source' && <SourceContent source={overlay.source} demo={demo} />}
-      {overlay.kind === 'tree' && <TreeContent finding={overlay.finding} />}
+      expanded={mobilePanel === 'evidence'} onSource={(id) => latest && toggleSource(latest.id, id)}
+      onAsk={focusQuestion} />
+    {overlay && <Modal title={overlay.kind === 'save' ? 'Сохранить заметку?' : 'Семейные заметки'} onClose={closeOverlay}>
       {overlay.kind === 'notes' && <Notes notes={workspace.notes} onUpdate={(notes) => commit((previous) => ({ ...previous, notes }))} />}
       {writeError && <p className="modal-copy" role="alert">Изменения не сохранены. Проверьте доступ к локальному хранилищу и повторите.</p>}
       {overlay.kind === 'save' && <>
