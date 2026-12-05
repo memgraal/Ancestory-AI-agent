@@ -1,5 +1,5 @@
 import { ArrowClockwiseIcon, XIcon } from '@phosphor-icons/react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 
 export function ErrorState({ message, retry }: { message: string; retry: () => void }) {
   return <div className="error-state" role="alert">
@@ -8,14 +8,28 @@ export function ErrorState({ message, retry }: { message: string; retry: () => v
   </div>
 }
 
+function clickedBackdrop(event: MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+  return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom
+}
+
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const pressedBackdrop = useRef(false)
   useEffect(() => {
     const dialog = ref.current
     dialog?.showModal()
     return () => { dialog?.close() }
   }, [])
   return <dialog ref={ref} className="modal" aria-labelledby="modal-title"
+    onPointerDown={(event) => { pressedBackdrop.current = event.button === 0 && clickedBackdrop(event) }}
+    onPointerCancel={() => { pressedBackdrop.current = false }}
+    onClick={(event) => {
+      const dismiss = pressedBackdrop.current && clickedBackdrop(event)
+      pressedBackdrop.current = false
+      if (dismiss) onClose()
+    }}
     onCancel={(event) => { event.preventDefault(); onClose() }}>
     <header className="modal-header">
       <h2 id="modal-title" title={title}>{title}</h2>
