@@ -8,3 +8,6 @@ pypdfium2
 free-search-mcp @ git+https://github.com/artfix/web-search-mcp.git@9a51f1755f3d1551cc7d3d17fdb7a39cdc4e7f09
 # The pinned MCP still imports the parser removed by selectolax 1.0.
 selectolax<1
+mcp>=2,<3
+starlette>=0.40,<2
+uvicorn>=0.30,<1

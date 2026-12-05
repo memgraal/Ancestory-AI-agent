@@ -161,6 +161,8 @@ venv.bak/
 
 # Local genealogy exports
 /exports/
+/web/node_modules/
+/archive-data/
 
 # Conda environments
 conda-meta/

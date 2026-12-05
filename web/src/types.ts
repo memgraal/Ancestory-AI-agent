@@ -1,0 +1,58 @@
+export interface Source {
+  id: string
+  title: string
+  locator: string
+  excerpt: string
+  evidence: string
+  url?: string | null
+}
+
+export interface Person {
+  id: string
+  name: string
+  role: 'Отец' | 'Мать' | 'Дочь' | 'Ребёнок'
+  years: string
+}
+
+export interface Finding {
+  title: string
+  summary: string
+  caution?: string | null
+  comparison?: {
+    status: 'likely_same' | 'different' | 'insufficient'
+    explanation: string
+    fields: string[]
+  } | null
+  people: Person[]
+  sources: Source[]
+}
+
+export interface Turn {
+  id: string
+  question: string
+  finding: Finding
+}
+
+export interface Dialogue {
+  id: string
+  title: string
+  context?: string
+  turns: Turn[]
+}
+
+export interface Note {
+  id: string
+  text: string
+}
+
+export interface Workspace {
+  dialogues: Dialogue[]
+  activeId: string
+  notes: Note[]
+}
+
+export interface WorkspaceStatus {
+  mode: 'demo' | 'archive'
+  seed: Turn | null
+  suggestions: string[]
+}
