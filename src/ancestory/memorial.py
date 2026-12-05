@@ -5,7 +5,7 @@ import re
 from html.parser import HTMLParser
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from ancestory.archive import Archive, ArchivePage
+from ancestory.archive import Archive, ArchivePage, exact_page_ids
 
 _FIELDS = frozenset({
     "Фамилия", "Имя", "Отчество", "Дата рождения/Возраст", "Место рождения",
@@ -114,6 +114,8 @@ class MemorialCard:
 
     async def search(self, query: str, limit: int) -> list[ArchivePage]:
         if not query.strip():
+            return []
+        if (ids := exact_page_ids(query)) is not None and f"memorial-{self.card_id}" not in ids:
             return []
         page = await asyncio.to_thread(_read_card, self.card_id)
         return Archive([page]).search(query, limit)

@@ -10,7 +10,7 @@ from urllib.error import URLError
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from ancestory.archive import Archive, ArchivePage
+from ancestory.archive import Archive, ArchivePage, exact_page_ids
 
 ITEM = "pamyatnaya-knizhka-novgorodskoy-gubernii-na-1912-god"
 TITLE = "Памятная книжка Новгородской губернии, 1912"
@@ -154,6 +154,10 @@ class CachedInternetArchive:
 
     async def search(self, query: str, limit: int) -> list[ArchivePage]:
         if not query.strip():
+            return []
+        if (ids := exact_page_ids(query)) is not None and not any(
+            page_id.startswith("ia-novgorod-1912-") for page_id in ids
+        ):
             return []
         entry = self._entry
         if entry is not None and monotonic() < entry[1]:

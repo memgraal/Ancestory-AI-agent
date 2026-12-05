@@ -61,7 +61,8 @@ export function App() {
     questionRef.current.add(id)
     setPending((previous) => ({ ...previous, [id]: { question, state: 'loading' } }))
     try {
-      const finding = await research(question)
+      const activeDialogue = current.current?.dialogues.find((dialogue) => dialogue.id === id)
+      const finding = await research(question, activeDialogue?.turns ?? [])
       const turn = { id: crypto.randomUUID(), question, finding }
       if (!commit((previous) => ({
         ...previous,

@@ -18,6 +18,12 @@ MAX_RESULTS = 8
 MAX_PAGE_CHARS = 4800
 
 
+def exact_page_ids(query: str) -> list[str] | None:
+    if not query.startswith("id:"):
+        return None
+    return list(dict.fromkeys(query[3:].split()[:MAX_RESULTS]))
+
+
 class ArchivePage(BaseModel):
     id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9._-]{1,80}$")]
     document: Annotated[str, Field(min_length=1, max_length=100)]
@@ -84,6 +90,8 @@ class Archive:
         return cls(pages)
 
     def search(self, query: str, limit: int = MAX_RESULTS) -> list[ArchivePage]:
+        if (page_ids := exact_page_ids(query)) is not None:
+            return [self.pages[page_id] for page_id in page_ids if page_id in self.pages][:max(1, min(limit, MAX_RESULTS))]
         terms = _tokens(query[:360]) - _STOP
         words = {term for term in terms if len(term) >= 3 and term.isalpha()}
         years = {int(term) for term in terms if len(term) == 4 and term.isdecimal()}

@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from ancestory.archive import Archive
+from ancestory.chat_history import HistoryTurn
 from ancestory.config import Settings
 from ancestory.internet_archive import EXAMPLE_QUERY
 from ancestory.memorial import record_id
@@ -25,12 +26,13 @@ from ancestory.services.archive_research import ArchiveToolFailure, archive_tran
 
 logger = logging.getLogger(__name__)
 _LOCAL_HOSTS = ["localhost", "127.0.0.1"]
-_MAX_REQUEST_BYTES = 12_000
+_MAX_REQUEST_BYTES = 5 * 1024 * 1024
 
 
 class ResearchRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     question: str = Field(min_length=1, max_length=1500)
+    history: list[HistoryTurn] = Field(default_factory=list)
 
 
 def create_app(
@@ -82,10 +84,11 @@ def create_app(
         try:
             body = bytearray()
             async for chunk in request.stream():
+                if len(body) + len(chunk) > _MAX_REQUEST_BYTES:
+                    return JSONResponse({"error": "Вопрос и история диалога превышают 5 МБ."}, status_code=413)
                 body.extend(chunk)
-                if len(body) > _MAX_REQUEST_BYTES:
-                    return JSONResponse({"error": "Вопрос слишком длинный."}, status_code=413)
-            question = ResearchRequest.model_validate_json(body).question
+            payload = ResearchRequest.model_validate_json(body)
+            question = payload.question
         except ValidationError:
             return JSONResponse({"error": "Введите вопрос длиной до 1500 символов."}, status_code=422)
         try:
@@ -98,6 +101,7 @@ def create_app(
                             settings, archive_path, question, internet_archive=internet_archive,
                             shared=getattr(request.app.state, "archive_transport", None),
                             memorial_records=memorial_records,
+                            history=payload.history,
                         ),
                         90,
                     )

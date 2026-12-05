@@ -21,7 +21,16 @@ def _norm(text: str) -> str:
     return text.casefold().replace("ё", "е").strip()
 
 
-def memorial_hypotheses(pages: list[ArchivePage]) -> list[KinshipHypothesis]:
+def memorial_matches_surname(page: ArchivePage, clue: str) -> bool:
+    surname = re.search(r"^Фамилия: ([^\n]+)$", page.text, re.M)
+    if not surname:
+        return False
+    name = _norm(surname[1])
+    words = set(re.findall(r"[а-я]+(?:-[а-я]+)*", _norm(clue)))
+    return any(name + ending in words for ending in ("", "а", "у", "ом", "е", "ы", "ов", "овым", "ых"))
+
+
+def memorial_hypotheses(pages: list[ArchivePage], *, expected_place: str | None = None) -> list[KinshipHypothesis]:
     records = []
     for page in pages:
         if not page.id.startswith("memorial-"):
@@ -31,6 +40,8 @@ def memorial_hypotheses(pages: list[ArchivePage]) -> list[KinshipHypothesis]:
         village = re.search(r"\bс\.\s*([^,;.]+)", fields.get("Место рождения", ""), re.I)
         year = re.search(r"\b(?:18|19)\d{2}\b", fields.get("Дата рождения/Возраст", ""))
         if all(name) and village and year:
+            if expected_place and _norm(village[1]) != _norm(expected_place):
+                continue
             records.append((page.id, name, village[1].strip(), int(year[0])))
 
     hints = {}

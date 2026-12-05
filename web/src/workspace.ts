@@ -1,4 +1,4 @@
-import type { Finding, Workspace, WorkspaceStatus } from './types'
+import type { Finding, Turn, Workspace, WorkspaceStatus } from './types'
 
 const storageKey = (mode: WorkspaceStatus['mode']) =>
   mode === 'demo' ? 'ancestory.workspace.v1' : 'ancestory.workspace.archive.v1'
@@ -26,13 +26,17 @@ export function loadWorkspace(status: WorkspaceStatus): Workspace {
     || !workspace.dialogues.some((dialogue) => dialogue.id === workspace.activeId)) {
     throw new Error('Invalid workspace')
   }
-  if (status.seed) {
-    return { ...workspace, dialogues: workspace.dialogues.map((dialogue) => ({
-      ...dialogue,
-      turns: dialogue.turns.map((turn) => turn.id === status.seed?.id ? status.seed : turn),
-    })) }
-  }
-  return workspace
+  return { ...workspace, dialogues: workspace.dialogues.map((dialogue) => ({
+    ...dialogue,
+    turns: dialogue.turns.map((turn) => {
+      if (turn.id === status.seed?.id) return status.seed
+      // Older versions could attach unrelated Memorial hypotheses to an empty result.
+      if (turn.finding.title === 'Подходящих записей нет' && turn.finding.hypotheses?.length) {
+        return { ...turn, finding: { ...turn.finding, hypotheses: [], sources: [], caution: null } }
+      }
+      return turn
+    }),
+  })) }
 }
 
 export function saveWorkspace(mode: WorkspaceStatus['mode'], workspace: Workspace) {
@@ -43,11 +47,26 @@ export function clearWorkspace(mode: WorkspaceStatus['mode']) {
   localStorage.removeItem(storageKey(mode))
 }
 
-export async function research(question: string): Promise<Finding> {
+function archiveQuestion(text: string) {
+  const choice = text.trim().replace(/[.!?]+$/, '').trim().toLowerCase()
+  if (choice === 'мама' || choice === 'мать' || choice === 'материнская линия') return 'по маме'
+  if (choice === 'папа' || choice === 'отец' || choice === 'отцовская линия') return 'по папе'
+  return text
+}
+
+export async function research(question: string, turns: Turn[]): Promise<Finding> {
+  const history = turns.map((turn) => {
+    const source_ids = turn.finding.sources.map(({ id }) => id).slice(0, 8)
+    return {
+      question: archiveQuestion(turn.question).slice(0, 1500),
+      archive_summary: source_ids.length ? turn.finding.summary.slice(0, 900) : undefined,
+      source_ids,
+    }
+  })
   const response = await fetch('/api/research', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question: archiveQuestion(question), history }),
     signal: AbortSignal.timeout(100_000),
   }).catch((error: unknown) => {
     if (error instanceof DOMException && error.name === 'TimeoutError') {

@@ -63,7 +63,10 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave }: {
       {(finding.people.length > 0 || Boolean(finding.hypotheses?.length)) &&
         <span className="hypothesis"><span aria-hidden /> Гипотезы требуют проверки</span>}
       <h2>{finding.title}</h2>
+      {finding.search_context && <p className="heading-context">{finding.search_context}</p>}
       <p className="answer-summary">{finding.summary}</p>
+      {finding.archive_catalog_url && <a className="button source-link" href={finding.archive_catalog_url}
+        target="_blank" rel="noopener noreferrer">Открыть архивный каталог</a>}
       {finding.comparison && <RecordComparison comparison={finding.comparison} />}
       <HypothesisDetails finding={finding} onSource={onSource} />
       {caution && <p className="caution"><InfoIcon size={17} aria-hidden /><span>{caution}</span></p>}

@@ -28,6 +28,8 @@ export interface Finding {
   unavailable_sources?: string[]
   hypotheses?: KinshipHypothesis[]
   caution?: string | null
+  search_context?: string | null
+  archive_catalog_url?: string | null
   comparison?: {
     status: 'likely_same' | 'different' | 'insufficient'
     explanation: string
