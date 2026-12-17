@@ -117,6 +117,12 @@ def create_app(
             return JSONResponse({"error": "Файл памяти повреждён. Исправьте или удалите data/runtime/memory.json."},
                                 status_code=500)
 
+    async def tree(_request: Request) -> JSONResponse:
+        try:
+            return JSONResponse(memory.tree())
+        except MemoryCorrupted:
+            return JSONResponse({"error": "Файл памяти повреждён."}, status_code=500)
+
     async def add_fact(request: Request) -> Response:
         if (denied := _foreign_origin(request)) is not None:
             return denied
@@ -235,6 +241,7 @@ def create_app(
         Route("/api/status", status),
         Route("/api/research", ask, methods=["POST"]),
         Route("/api/memory", read_memory),
+        Route("/api/tree", tree),
         Route("/api/actions/{id}", decide_action, methods=["POST"]),
         Route("/api/memory/facts", add_fact, methods=["POST"]),
         Route("/api/memory/facts/{id}", change_fact, methods=["PUT", "DELETE"]),

@@ -1,4 +1,4 @@
-import type { Memory, Proposal } from './types'
+import type { Memory, Proposal, Tree } from './types'
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -29,3 +29,5 @@ export const deleteLink = (id: string) =>
 
 export const decideProposal = (id: string, approve: boolean) =>
   call<Proposal>(`/api/actions/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approve }) })
+
+export const fetchTree = () => call<Tree>('/api/tree')

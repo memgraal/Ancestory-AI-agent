@@ -192,3 +192,15 @@
 .proposal-actions { display: flex; gap: 8px; }
 .proposal-status { font-size: 13px; color: var(--mute); }
 .proposal-status.approved { color: var(--accent); font-weight: 600; }
+.tree-scroll { overflow: auto; max-height: 52vh; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); }
+.tree-node rect { fill: var(--panel); stroke: var(--accent); stroke-width: 1.2; }
+.tree-node text { font-size: 12px; fill: var(--ink); }
+.tree-edge { cursor: pointer; }
+.tree-edge-hit { fill: none; stroke: transparent; stroke-width: 14; }
+.tree-edge-line { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.tree-edge.active .tree-edge-line, .tree-edge:hover .tree-edge-line { stroke-width: 3; }
+.link-card { margin-top: 14px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; }
+.link-card h3 { margin: 0 0 6px; font-size: 15px; }
+.link-evidence { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
+.link-evidence h4 { margin: 0 0 4px; font-size: 13px; }
+.link-evidence ul { margin: 0; padding-left: 18px; font-size: 13px; }

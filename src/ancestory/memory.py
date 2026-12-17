@@ -130,6 +130,22 @@ class MemoryStore:
     def snapshot(self) -> dict:
         return json.loads(self._load().model_dump_json())
 
+    def tree(self) -> dict:
+        """Nodes are people named in confirmed links; same normalized name means same node."""
+        nodes: dict[str, dict] = {}
+
+        def node(name: str) -> str:
+            key = _key(name)
+            nodes.setdefault(key, {"id": f"p{len(nodes) + 1}", "name": name})
+            return nodes[key]["id"]
+
+        edges = [{
+            "id": link.id, "parent": node(link.parent), "child": node(link.child), "role": link.role,
+            "locator": link.locator, "url": link.url, "source_ids": link.source_ids,
+            "matches": link.matches, "conflicts": link.conflicts,
+        } for link in self.links()]
+        return {"nodes": list(nodes.values()), "edges": edges}
+
     def context_for_agents(self) -> dict:
         state = self._load()
         return {

@@ -105,6 +105,8 @@ class Verdict(BaseModel):
     child: str | None
     father: str | None
     mother: str | None
+    matches: list[str] = Field(default_factory=list)
+    conflicts: list[str] = Field(default_factory=list)
 
 
 class ArchiveToolFailure(RuntimeError):
@@ -280,6 +282,10 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
         caution=clean_caution(verdict.caution),
         comparison=comparison, people=people, sources=list(sources.values()),
         parentage_source_id=parentage_source_id,
+        link_evidence=LinkEvidence(
+            matches=[item[:420] for item in verdict.matches[:6]],
+            conflicts=[item[:420] for item in verdict.conflicts[:6]],
+        ) if parentage_source_id else None,
     )
 
 
@@ -451,6 +457,8 @@ async def _research(
                 "вывода по-русски, а не заголовок документа. Если есть только совпадающие имена "
                 "в разных строках, parentage_page_id=null. "
                 "Не выдумывай имена родителей. "
+                "Если заполнены child, father или mother, в matches перечисли сведения, которые совпали с вопросом "
+                "и другими страницами (имя, место, даты, супруг), а в conflicts — расхождения; иначе оставь их пустыми. "
                 "confirmed_by_user — сведения, подтверждённые пользователем: это контекст, а не архивное "
                 "доказательство. Если переданные страницы им противоречат, назови расхождение в caution."
             ),

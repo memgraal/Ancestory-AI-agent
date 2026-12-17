@@ -1,6 +1,7 @@
 import { FolderOpenIcon, ListIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Evidence } from './components/Evidence'
+import { FamilyTree } from './components/FamilyTree'
 import { Notes } from './components/Notes'
 import { AnswerSkeleton, Conversation, type Pending } from './components/Research'
 import { Brand, Sidebar } from './components/Sidebar'
@@ -9,7 +10,7 @@ import type { Memory, SelectedSource, Workspace, WorkspaceStatus } from './types
 import { addFact, decideProposal, deleteFact, deleteLink, fetchMemory, updateFact } from './memory'
 import { clearWorkspace, fetchStatus, loadWorkspace, research, saveWorkspace } from './workspace'
 
-type Overlay = { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'reset' }
+type Overlay = { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'tree' } | { kind: 'reset' }
 
 export function App() {
   const [workspace, setWorkspace] = useState<Workspace>()
@@ -193,6 +194,7 @@ export function App() {
   return <div className="workspace">
     <Sidebar dialogues={workspace.dialogues} activeId={dialogue.id} expanded={mobilePanel === 'nav'}
       noteCount={memory.facts.length + memory.links.length} demo={demo} onNew={createDialogue} onNotes={() => setOverlay({ kind: 'notes' })}
+      onTree={() => setOverlay({ kind: 'tree' })}
       onSelect={(id) => {
         if (commit((previous) => ({ ...previous, activeId: id }))) {
           setMobilePanel(null)
@@ -229,7 +231,10 @@ export function App() {
       failed={task?.state === 'error'} onRetry={() => task && void ask(dialogue.id, task.question)}
       expanded={mobilePanel === 'evidence'} onSource={(id) => latest && toggleSource(latest.id, id)}
       onAsk={focusQuestion} />
-    {overlay && <Modal title={overlay.kind === 'save' ? 'Запомнить эти сведения?' : 'Память о семье'} onClose={closeOverlay}>
+    {overlay && <Modal title={overlay.kind === 'save' ? 'Запомнить эти сведения?'
+      : overlay.kind === 'tree' ? 'Семейное древо' : 'Память о семье'} onClose={closeOverlay}>
+      {overlay.kind === 'tree' && <FamilyTree version={memory.links.length}
+        onDeleteLink={(id) => changeMemory(() => deleteLink(id))} />}
       {overlay.kind === 'notes' && <Notes memory={memory}
         onAdd={(text) => changeMemory(() => addFact(text))}
         onUpdate={(id, text) => changeMemory(() => updateFact(id, text))}

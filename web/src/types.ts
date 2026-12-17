@@ -115,3 +115,20 @@ export interface Memory {
   facts: Fact[]
   links: SavedLink[]
 }
+
+export interface TreeEdge {
+  id: string
+  parent: string
+  child: string
+  role: 'Отец' | 'Мать'
+  locator: string
+  url?: string | null
+  source_ids: string[]
+  matches: string[]
+  conflicts: string[]
+}
+
+export interface Tree {
+  nodes: { id: string; name: string }[]
+  edges: TreeEdge[]
+}

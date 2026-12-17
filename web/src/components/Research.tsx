@@ -70,6 +70,14 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onDecid
       {finding.archive_catalog_url && <a className="button source-link" href={finding.archive_catalog_url}
         target="_blank" rel="noopener noreferrer">Открыть архивный каталог</a>}
       {finding.comparison && <RecordComparison comparison={finding.comparison} />}
+      {finding.link_evidence && (finding.link_evidence.matches.length > 0 || finding.link_evidence.conflicts.length > 0)
+        && <div className="link-evidence">
+          <div><h4>Совпало</h4>{finding.link_evidence.matches.length
+            ? <ul>{finding.link_evidence.matches.map((item) => <li key={item}>{item}</li>)}</ul> : <p>—</p>}</div>
+          <div><h4>Противоречит</h4>{finding.link_evidence.conflicts.length
+            ? <ul>{finding.link_evidence.conflicts.map((item) => <li key={item}>{item}</li>)}</ul>
+            : <p>Противоречий не найдено</p>}</div>
+        </div>}
       <HypothesisDetails finding={finding} onSource={onSource} />
       {caution && <p className="caution"><InfoIcon size={17} aria-hidden /><span>{caution}</span></p>}
       {!!finding.unavailable_sources?.length && <p className="caution">
