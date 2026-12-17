@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import os
+import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -26,7 +27,10 @@ from ancestory.memorial import record_id
 from ancestory.actions import ActionStore, AlreadyDecided, decide, propose_for
 from ancestory.memory import MemoryCorrupted, MemoryStore
 from ancestory.observability import BudgetExceeded, SessionMonitor
-from ancestory.security.guard import GuardUnavailable
+from ancestory.constants import VISION_MAX_INPUT_BYTES
+from ancestory.security.guard import GuardUnavailable, screen
+from ancestory.services.vision import read_scan
+from ancestory.yandex import build_client
 from ancestory.services.archive_demo import FIRST_QUESTION, SAME, SECOND_QUESTION, research_demo
 from ancestory.services.archive_research import ArchiveToolFailure, archive_transport, research_archive
 
@@ -172,6 +176,46 @@ def create_app(
         logger.info("action=%s kind=%s status=%s", proposal.id[:8], proposal.kind, proposal.status)
         return JSONResponse(json.loads(proposal.model_dump_json()))
 
+    async def scan(request: Request) -> JSONResponse:
+        """Transcribe one uploaded scan with the VLM; the text is screened like any tool output."""
+        if (denied := _foreign_origin(request)) is not None:
+            return denied
+        if settings is None:
+            return JSONResponse({"error": "Для чтения сканов нужна настройка Yandex AI Studio."}, status_code=503)
+        if int(request.headers.get("content-length") or 0) > VISION_MAX_INPUT_BYTES + 64_000:
+            return JSONResponse({"error": "Файл больше 50 МБ."}, status_code=413)
+        form = await request.form(max_files=1, max_fields=1, max_part_size=VISION_MAX_INPUT_BYTES)
+        upload = form.get("file")
+        if upload is None or isinstance(upload, str):
+            return JSONResponse({"error": "Приложите файл скана."}, status_code=422)
+        suffix = Path(upload.filename or "").suffix.lower()
+        if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".pdf"}:
+            return JSONResponse({"error": "Поддерживаются JPG, PNG, WebP и PDF."}, status_code=415)
+        content = await upload.read()
+        if len(content) > VISION_MAX_INPUT_BYTES:
+            return JSONResponse({"error": "Файл больше 50 МБ."}, status_code=413)
+        try:
+            with tempfile.TemporaryDirectory() as work:
+                path = Path(work) / f"scan{suffix}"
+                path.write_bytes(content)
+                async with build_client(settings) as client:
+                    readings = await read_scan(client, settings.vision_model, path, [1] if suffix == ".pdf" else [])
+                    text = "\n\n".join(readings.values())
+                    verdict = await screen({"scan": text}, source="tool", client=client, model=settings.fast_model)
+        except ValueError as error:
+            return JSONResponse({"error": str(error)}, status_code=422)
+        except GuardUnavailable:
+            return JSONResponse({"error": "Проверка безопасности недоступна, расшифровка не показана."},
+                                status_code=503)
+        except Exception as error:
+            logger.warning("scan_error=%s", type(error).__name__)
+            return JSONResponse({"error": "Не удалось прочитать скан."}, status_code=502)
+        blocked = bool(verdict.flagged)
+        if blocked:
+            logger.warning("scan_blocked")
+            text = "Расшифровка скрыта: в тексте скана найдена попытка управлять ассистентом."
+        return JSONResponse({"filename": (upload.filename or "")[:120], "text": text, "blocked": blocked})
+
     async def ask(request: Request) -> JSONResponse:
         if (denied := _foreign_origin(request)) is not None:
             return denied
@@ -240,6 +284,7 @@ def create_app(
     app = Starlette(lifespan=lifespan, routes=[
         Route("/api/status", status),
         Route("/api/research", ask, methods=["POST"]),
+        Route("/api/scan", scan, methods=["POST"]),
         Route("/api/memory", read_memory),
         Route("/api/tree", tree),
         Route("/api/actions/{id}", decide_action, methods=["POST"]),

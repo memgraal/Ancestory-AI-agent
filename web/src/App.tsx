@@ -7,7 +7,7 @@ import { AnswerSkeleton, Conversation, type Pending } from './components/Researc
 import { Brand, Sidebar } from './components/Sidebar'
 import { ErrorState, Modal, Skeleton } from './components/UI'
 import type { Memory, SelectedSource, Workspace, WorkspaceStatus } from './types'
-import { addFact, decideProposal, deleteFact, deleteLink, fetchMemory, updateFact } from './memory'
+import { addFact, decideProposal, deleteFact, deleteLink, fetchMemory, updateFact, uploadScan } from './memory'
 import { clearWorkspace, fetchStatus, loadWorkspace, research, saveWorkspace } from './workspace'
 
 type Overlay = { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'tree' } | { kind: 'reset' }
@@ -108,6 +108,27 @@ export function App() {
     } catch (error) {
       setMemoryError(error instanceof Error ? error.message : 'Память недоступна.')
       return false
+    }
+  }
+
+  async function scanFile(id: string, file: File) {
+    const question = `Скан: ${file.name}`
+    setPending((previous) => ({ ...previous, [id]: { question, state: 'loading' } }))
+    try {
+      const result = await uploadScan(file)
+      const finding = {
+        title: `Расшифровка скана ${result.filename}`, summary: result.text, people: [], sources: [],
+        caution: result.blocked ? null : 'Машинное чтение моделью Qwen: сверяйте имена и даты с оригиналом.',
+      }
+      commit((previous) => ({
+        ...previous,
+        dialogues: previous.dialogues.map((dialogue) => dialogue.id === id
+          ? { ...dialogue, turns: [...dialogue.turns, { id: crypto.randomUUID(), question, finding }] } : dialogue),
+      }))
+      setPending((previous) => { const next = { ...previous }; delete next[id]; return next })
+    } catch (error) {
+      setPending((previous) => ({ ...previous, [id]: { question, state: 'error',
+        message: error instanceof Error ? error.message : 'Скан не прочитан.' } }))
     }
   }
 
@@ -225,7 +246,8 @@ export function App() {
         onRetry={() => task && void ask(dialogue.id, task.question)} selectedSource={selectedSource}
         onSource={toggleSource} onCloseSource={() => setSelectedSource(null)}
         onSave={(text) => setOverlay({ kind: 'save', text })}
-        onDecide={(turnId, proposalId, approve) => decide(dialogue.id, turnId, proposalId, approve)} />
+        onDecide={(turnId, proposalId, approve) => decide(dialogue.id, turnId, proposalId, approve)}
+        onScan={demo ? undefined : (file) => void scanFile(dialogue.id, file)} />
     </main>
     <Evidence finding={latest?.finding} demo={demo} loading={task?.state === 'loading'}
       failed={task?.state === 'error'} onRetry={() => task && void ask(dialogue.id, task.question)}

@@ -204,3 +204,4 @@
 .link-evidence { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
 .link-evidence h4 { margin: 0 0 4px; font-size: 13px; }
 .link-evidence ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.answer-summary { white-space: pre-wrap; }

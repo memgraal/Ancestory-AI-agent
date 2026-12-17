@@ -31,3 +31,13 @@ export const decideProposal = (id: string, approve: boolean) =>
   call<Proposal>(`/api/actions/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approve }) })
 
 export const fetchTree = () => call<Tree>('/api/tree')
+
+export async function uploadScan(file: File): Promise<{ filename: string; text: string; blocked: boolean }> {
+  const body = new FormData()
+  body.append('file', file)
+  const response = await fetch('/api/scan', { method: 'POST', body, signal: AbortSignal.timeout(120_000) })
+    .catch(() => { throw new Error('Не удалось связаться с локальным API.') })
+  const result = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : 'Скан не прочитан.')
+  return result
+}

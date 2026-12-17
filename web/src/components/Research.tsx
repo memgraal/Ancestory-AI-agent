@@ -1,6 +1,6 @@
 import { Proposals } from './Proposals'
 import {
-  ArrowDownIcon, ArrowUpIcon, BookmarkSimpleIcon, BookOpenTextIcon, GitForkIcon,
+  ArrowDownIcon, ArrowUpIcon, BookmarkSimpleIcon, FileImageIcon, BookOpenTextIcon, GitForkIcon,
   InfoIcon, MapPinIcon, UserIcon,
 } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -110,12 +110,13 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onDecid
 export interface Pending { question: string; state: 'loading' | 'error'; message?: string }
 
 export function Conversation({ dialogue, demo, suggestions, pending, selectedSource,
-  onAsk, onRetry, onSource, onCloseSource, onSave, onDecide }: {
+  onAsk, onRetry, onSource, onCloseSource, onSave, onDecide, onScan }: {
   demo: boolean; suggestions: string[]
   dialogue: Dialogue; pending?: Pending; selectedSource: SelectedSource | null
   onAsk: (question: string) => void; onRetry: () => void
   onSource: (turnId: string, sourceId: string) => void; onCloseSource: () => void; onSave: (text: string) => void
   onDecide: (turnId: string, proposalId: string, approve: boolean) => Promise<string | null>
+  onScan?: (file: File) => void
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const userSubmitted = useRef(false)
@@ -152,14 +153,16 @@ export function Conversation({ dialogue, demo, suggestions, pending, selectedSou
         </div>
       </div>
     </div>
-    <Composer demo={demo} busy={pending?.state === 'loading'} onSubmit={onAsk}
+    <Composer demo={demo} busy={pending?.state === 'loading'} onSubmit={onAsk} onScan={onScan}
       onLatest={() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'instant' })} />
   </div>
 }
 
-function Composer({ demo, busy, onSubmit, onLatest }: {
+function Composer({ demo, busy, onSubmit, onLatest, onScan }: {
   demo: boolean; busy: boolean; onSubmit: (question: string) => void; onLatest: () => void
+  onScan?: (file: File) => void
 }) {
+  const fileRef = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState('')
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -173,6 +176,15 @@ function Composer({ demo, busy, onSubmit, onLatest }: {
       <textarea id="question" rows={2} placeholder="Задайте вопрос о вашей семье…" value={draft} maxLength={1500}
         onChange={(event) => setDraft(event.target.value)} />
       <div className="composer-actions">
+        {onScan && <>
+          <input ref={fileRef} type="file" hidden accept=".jpg,.jpeg,.png,.webp,.pdf" onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file) onScan(file)
+            event.target.value = ''
+          }} />
+          <button className="icon-button" type="button" aria-label="Прочитать скан" title="Прочитать скан (VLM)"
+            disabled={busy} onClick={() => fileRef.current?.click()}><FileImageIcon size={18} aria-hidden /></button>
+        </>}
         <button className="icon-button" aria-label="К последнему сообщению" title="К последнему сообщению"
           type="button" onClick={onLatest}><ArrowDownIcon size={17} aria-hidden /></button>
         <button className="icon-button send-button" aria-label="Отправить вопрос" disabled={busy || !draft.trim()}>
