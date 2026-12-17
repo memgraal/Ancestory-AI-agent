@@ -135,7 +135,8 @@
 .family-legend span { display: inline-flex; gap: 4px; align-items: center; }
 .family-legend i { width: 13px; border-top: 1px dashed #61755b; }
 .source-count { border-radius: 4px; padding: 3px 5px; background: #f3f4ef; font-size: 10px; font-weight: 850; color: var(--mute); }
-.source-list { display: grid; gap: 5px; }
+.source-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.source-list > li { min-width: 0; }
 .source-row { background: #fafaf7; border: 1px solid #edeee8; width: 100%; border-radius: 6px; display: flex; align-items: center; gap: 8px; padding: 8px; text-align: left; }
 .source-number { color: var(--mute); font-size: 10px; font-weight: 800; }
 .source-info { min-width: 0; flex: 1; }
@@ -184,11 +185,12 @@
   .answer-actions { align-items: flex-end; }
 }
 
-.usage-line { margin: 12px 0 0; font-size: 12px; color: var(--mute); }
+.usage-line { margin: 12px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
 .memory-heading { margin: 16px 0 6px; font-size: 13px; font-weight: 650; color: var(--mute); }
 .proposals { margin-top: 16px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
 .proposals-title { margin: 0 0 8px; font-size: 13px; color: var(--mute); }
 .proposal { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 6px 0; flex-wrap: wrap; }
+.proposal > span { min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; }
 .proposal-actions { display: flex; gap: 8px; }
 .proposal-status { font-size: 13px; color: var(--mute); }
 .proposal-status.approved { color: var(--accent); font-weight: 600; }
@@ -201,7 +203,7 @@
 .tree-edge.active .tree-edge-line, .tree-edge:hover .tree-edge-line { stroke-width: 3; }
 .link-card { margin-top: 14px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; }
 .link-card h3 { margin: 0 0 6px; font-size: 15px; }
-.link-evidence { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
+.link-evidence { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 10px 0; }
 .link-evidence h4 { margin: 0 0 4px; font-size: 13px; }
-.link-evidence ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.link-evidence ul { margin: 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }
 .answer-summary { white-space: pre-wrap; }
