@@ -112,19 +112,23 @@ class LoggingHooks(RunHooks):
     async def on_llm_start(self, context, agent, system_prompt, input_items) -> None:
         self.monitor.check_budget()
 
+    def _model_of(self, agent: Any) -> str:
+        return getattr(getattr(agent, "model", None), "model", None) or self.model
+
     async def on_llm_end(self, context, agent, response) -> None:
         usage = response.usage
-        cost = self.monitor.record(agent.name, self.model, usage)
+        model = self._model_of(agent)
+        cost = self.monitor.record(agent.name, model, usage)
         self.input_tokens += usage.input_tokens
         self.output_tokens += usage.output_tokens
         self.cost_rub = None if cost is None or self.cost_rub is None else self.cost_rub + cost
         self.log.write(
-            "llm_call", request_id=self.request_id, agent=agent.name, model=model_name(self.model),
+            "llm_call", request_id=self.request_id, agent=agent.name, model=model_name(model),
             input_tokens=usage.input_tokens, cached_tokens=_cached(usage),
             output_tokens=usage.output_tokens, cost_rub=cost,
         )
 
-    def record_completion(self, agent: str, usage: Any) -> None:
+    def record_completion(self, agent: str, usage: Any, model: str | None = None) -> None:
         """Record a direct chat.completions call (e.g. the guard) made outside the agent loop."""
         self.monitor.check_budget()
         details = getattr(usage, "prompt_tokens_details", None)
@@ -132,12 +136,13 @@ class LoggingHooks(RunHooks):
             input_tokens=getattr(usage, "prompt_tokens", None), output_tokens=getattr(usage, "completion_tokens", None),
             input_tokens_details=SimpleNamespace(cached_tokens=getattr(details, "cached_tokens", 0) or 0),
         )
-        cost = self.monitor.record(agent, self.model, converted)
+        model = model or self.model
+        cost = self.monitor.record(agent, model, converted)
         if converted is not None and converted.input_tokens is not None:
             self.input_tokens += converted.input_tokens
             self.output_tokens += converted.output_tokens or 0
         self.cost_rub = None if cost is None or self.cost_rub is None else self.cost_rub + cost
-        self.log.write("llm_call", request_id=self.request_id, agent=agent, model=model_name(self.model),
+        self.log.write("llm_call", request_id=self.request_id, agent=agent, model=model_name(model),
                        input_tokens=getattr(converted, "input_tokens", None),
                        output_tokens=getattr(converted, "output_tokens", None), cost_rub=cost)
 

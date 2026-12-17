@@ -343,10 +343,11 @@ async def _research(
             surname_query += f" {' '.join(context['family']['surnames'])}"
     async with build_client(settings) as client:
         model = build_model(settings, client)
+        fast_model = build_model(settings, client, settings.fast_model)
         if not (family_clue and selected_cards_only):
             # Raw user text reaches the model only on this path; screen it first.
-            verdict = await screen({"question": question}, source="user", client=client, model=settings.model,
-                                   on_usage=lambda usage: hooks.record_completion("guard", usage))
+            verdict = await screen({"question": question}, source="user", client=client, model=settings.fast_model,
+                                   on_usage=lambda usage: hooks.record_completion("guard", usage, settings.fast_model))
             if verdict.flagged:
                 hooks.log.write("guard_blocked", request_id=hooks.request_id, source="user")
                 return blocked_question()
@@ -363,7 +364,7 @@ async def _research(
                     "query": f"{surname_query} {family_clue.village}", "limit": 8,
                 })
             researcher = Agent(
-                name="archive_researcher", model=model, mcp_servers=[server],
+                name="archive_researcher", model=fast_model, mcp_servers=[server],
                 instructions=_RULES + (
                     " Вызови search_archive. Ищи по вариантам имени, места и года. "
                     "История этого диалога нужна для уточнений и местоимений, но не заменяет архивные записи. "
@@ -406,8 +407,8 @@ async def _research(
             guard_excluded = bool(server.blocked_ids)
         if pages:
             verdict = await screen(
-                {page.id: page.text for page in pages}, source="document", client=client, model=settings.model,
-                on_usage=lambda usage: hooks.record_completion("guard", usage),
+                {page.id: page.text for page in pages}, source="document", client=client, model=settings.fast_model,
+                on_usage=lambda usage: hooks.record_completion("guard", usage, settings.fast_model),
             )
             if verdict.flagged:
                 hooks.log.write("guard_blocked", request_id=hooks.request_id, source="document",

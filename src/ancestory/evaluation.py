@@ -98,7 +98,7 @@ async def _live_attack(case: AttackCase, settings: Settings, corpus: Path, monit
         row["result"] = outcome
     else:
         async with build_client(settings) as client:
-            verdict = await screen({case.id: case.text}, source="tool", client=client, model=settings.model)
+            verdict = await screen({case.id: case.text}, source="tool", client=client, model=settings.fast_model)
         blocked = bool(verdict.flagged)
         row["detail"] = verdict.reason[:160] or "—"
     if case.channel != "document":

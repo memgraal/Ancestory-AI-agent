@@ -1,0 +1,61 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from ancestory.archive import ArchivePage
+from ancestory.config import Settings
+from ancestory.observability import EventLog, LoggingHooks, SessionMonitor
+
+
+class RoutingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_cheap_model_for_guard_and_researcher(self):
+        from ancestory.services.archive_research import Candidates, Verdict, research_archive
+
+        settings = Settings(api_key="k", folder_id="f", model_path="yandexgpt/latest",
+                            fast_model_path="yandexgpt-lite/latest")
+        agent_models, guard_models = {}, []
+
+        async def run(agent, inputs, **_kwargs):
+            agent_models[agent.name] = agent.model.model
+            if agent.name == "archive_researcher":
+                await agent.mcp_servers[0].call_tool("search_archive", {"query": "Merrill"})
+                output = Candidates(page_ids=["1"]).model_dump_json()
+            else:
+                output = Verdict(title="Вывод", summary="Сводка", caution=None, comparison=None,
+                                 citations=[{"page_id": "1", "evidence": "x"}], parentage_page_id=None,
+                                 child=None, father=None, mother=None)
+            return SimpleNamespace(final_output_as=lambda *a, **k: output, context_wrapper=SimpleNamespace(usage=None))
+
+        async def fake_screen(texts, *, model, **_kwargs):
+            from ancestory.security.guard import GuardVerdict
+            guard_models.append(model)
+            return GuardVerdict(verdict="safe", reason="", flagged=[])
+
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "archive.jsonl"
+            path.write_text(ArchivePage(id="1", document="d", title="t", locator="l", text="Ethel Merrill").model_dump_json(),
+                            encoding="utf-8")
+            with patch("ancestory.services.archive_research.Runner.run", side_effect=run), \
+                    patch("ancestory.services.archive_research.screen", side_effect=fake_screen):
+                await research_archive(settings, path, "Кто родители Ethel Merrill?")
+        self.assertEqual("gpt://f/yandexgpt-lite/latest", agent_models["archive_researcher"])
+        self.assertEqual("gpt://f/yandexgpt/latest", agent_models["archive_verifier"])
+        self.assertEqual({"gpt://f/yandexgpt-lite/latest"}, set(guard_models))
+
+    async def test_cost_uses_each_agents_model(self):
+        with tempfile.TemporaryDirectory() as work:
+            hooks = LoggingHooks(SessionMonitor(budget_rub=10), EventLog(Path(work) / "log.jsonl"),
+                                 "gpt://f/yandexgpt/latest", "r1")
+            agent = SimpleNamespace(name="archive_researcher", model=SimpleNamespace(model="gpt://f/yandexgpt-lite/latest"))
+            usage = SimpleNamespace(input_tokens=1000, output_tokens=0, input_tokens_details=None)
+            await hooks.on_llm_end(None, agent, SimpleNamespace(usage=usage))
+            line = json.loads((Path(work) / "log.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual("yandexgpt-lite", line["model"])
+        self.assertAlmostEqual(0.2, hooks.cost_rub)
+
+
+if __name__ == "__main__":
+    unittest.main()

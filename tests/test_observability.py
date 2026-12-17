@@ -103,7 +103,8 @@ class ResearchUsageTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as work:
             log = EventLog(Path(work) / "log.jsonl")
             monitor = SessionMonitor(budget_rub=10)
-            settings = Settings(api_key="test-key", folder_id="test-folder", model_path="qwen3.6-35b-a3b")
+            settings = Settings(api_key="test-key", folder_id="test-folder", model_path="qwen3.6-35b-a3b",
+                                fast_model_path="qwen3.6-35b-a3b")
             with patch("ancestory.services.archive_research.Runner.run", side_effect=run), \
                     patch("ancestory.services.archive_research.screen", side_effect=safe_screen):
                 finding = await research_archive(settings, write_archive(work), "Петрова 1900",
