@@ -32,6 +32,8 @@ async def _analyze(
             {"role": "user", "content": content},
         ],
         max_tokens=VISION_MAX_OUTPUT_TOKENS,
+        # Transcription needs output tokens, not hidden reasoning that can exhaust the limit.
+        reasoning_effort="none",
     )
     if not response.choices or not (
         text := (response.choices[0].message.content or "").strip()
