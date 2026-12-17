@@ -44,9 +44,14 @@ class ArchivePage(BaseModel):
         return value
 
 
+# Abbreviated given names in English registers ("Chas. H. Wetherbee" is "Charles H. Wetherbee").
+_ABBREVIATIONS = {"chas": "charles", "wm": "william", "geo": "george", "jas": "james", "thos": "thomas",
+                  "jno": "john", "benj": "benjamin", "saml": "samuel", "edw": "edward", "fred'k": "frederick"}
+
+
 def _tokens(text: str) -> set[str]:
     normalized = text.casefold().translate(str.maketrans({"ё": "е", "ѣ": "е", "і": "и", "ѳ": "ф"}))
-    return {word.rstrip("ъ") for word in _TOKEN.findall(normalized)}
+    return {_ABBREVIATIONS.get(word, word).rstrip("ъ") for word in _TOKEN.findall(normalized)}
 
 
 def _one_edit(left: str, right: str) -> bool:

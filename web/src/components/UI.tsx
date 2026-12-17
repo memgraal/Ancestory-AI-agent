@@ -14,7 +14,9 @@ function clickedBackdrop(event: MouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom
 }
 
-export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function Modal({ title, children, onClose, wide = false }: {
+  title: string; children: ReactNode; onClose: () => void; wide?: boolean
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   const pressedBackdrop = useRef(false)
   useEffect(() => {
@@ -22,7 +24,7 @@ export function Modal({ title, children, onClose }: { title: string; children: R
     dialog?.showModal()
     return () => { dialog?.close() }
   }, [])
-  return <dialog ref={ref} className="modal" aria-labelledby="modal-title"
+  return <dialog ref={ref} className={wide ? 'modal modal-wide' : 'modal'} aria-labelledby="modal-title"
     onPointerDown={(event) => { pressedBackdrop.current = event.button === 0 && clickedBackdrop(event) }}
     onPointerCancel={() => { pressedBackdrop.current = false }}
     onClick={(event) => {

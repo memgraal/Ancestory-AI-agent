@@ -1,20 +1,24 @@
 import { FolderOpenIcon, ListIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Evidence } from './components/Evidence'
+import { FamilyTree } from './components/FamilyTree'
 import { Notes } from './components/Notes'
 import { AnswerSkeleton, Conversation, type Pending } from './components/Research'
 import { Brand, Sidebar } from './components/Sidebar'
 import { ErrorState, Modal, Skeleton } from './components/UI'
-import type { SelectedSource, Workspace, WorkspaceStatus } from './types'
+import type { Memory, SelectedSource, Workspace, WorkspaceStatus } from './types'
+import { addFact, decideProposal, deleteFact, deleteLink, fetchMemory, updateFact, uploadScan } from './memory'
 import { clearWorkspace, fetchStatus, loadWorkspace, research, saveWorkspace } from './workspace'
 
-type Overlay = { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'reset' } | { kind: 'history' }
+type Overlay = { kind: 'save'; text: string } | { kind: 'notes' | 'memory' | 'tree' | 'reset' | 'history' }
 
 export function App() {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [status, setStatus] = useState<WorkspaceStatus>()
   const [loadError, setLoadError] = useState<'api' | 'storage'>()
   const [writeError, setWriteError] = useState(false)
+  const [memory, setMemory] = useState<Memory>({ facts: [], links: [] })
+  const [memoryError, setMemoryError] = useState<string | null>(null)
   const [pending, setPending] = useState<Record<string, Pending>>({})
   const [overlay, setOverlay] = useState<Overlay | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -35,6 +39,7 @@ export function App() {
       const loaded = loadWorkspace(remote)
       current.current = loaded
       setWorkspace(loaded)
+      if (remote.mode !== 'demo') fetchMemory().then(setMemory, (error: Error) => setMemoryError(error.message))
     } catch {
       if (request === latestLoad.current) setLoadError(remote ? 'storage' : 'api')
     }
@@ -89,6 +94,65 @@ export function App() {
       }))
     } finally {
       questionRef.current.delete(id)
+    }
+  }
+
+  async function changeMemory(action: () => Promise<unknown>) {
+    try {
+      await action()
+      setMemory(await fetchMemory())
+      setMemoryError(null)
+      return true
+    } catch (error) {
+      setMemoryError(error instanceof Error ? error.message : 'Память недоступна.')
+      return false
+    }
+  }
+
+  async function scanFile(id: string, file: File) {
+    if (questionRef.current.has(id)) return
+    questionRef.current.add(id)
+    const question = `Скан: ${file.name}`
+    setPending((previous) => ({ ...previous, [id]: { question, state: 'loading', file } }))
+    try {
+      const result = await uploadScan(file)
+      const finding = {
+        title: `Расшифровка скана ${result.filename}`, summary: result.text, people: [], sources: [],
+        usage: result.usage, scan: !result.blocked,
+        caution: result.blocked ? null : 'Машинное чтение. Сверяйте имена и даты с оригиналом.',
+      }
+      if (!commit((previous) => ({
+        ...previous,
+        dialogues: previous.dialogues.map((dialogue) => dialogue.id === id
+          ? { ...dialogue, turns: [...dialogue.turns, { id: crypto.randomUUID(), question, finding }] } : dialogue),
+      }))) throw new Error('Скан прочитан, но ответ не удалось сохранить.')
+      setPending((previous) => { const next = { ...previous }; delete next[id]; return next })
+    } catch (error) {
+      setPending((previous) => ({ ...previous, [id]: { question, state: 'error', file,
+        message: error instanceof Error ? error.message : 'Скан не прочитан.' } }))
+    } finally {
+      questionRef.current.delete(id)
+    }
+  }
+
+  async function decide(dialogueId: string, turnId: string, proposalId: string, approve: boolean) {
+    try {
+      const decided = await decideProposal(proposalId, approve)
+      commit((previous) => ({
+        ...previous,
+        dialogues: previous.dialogues.map((dialogue) => dialogue.id !== dialogueId ? dialogue : {
+          ...dialogue,
+          turns: dialogue.turns.map((turn) => turn.id !== turnId ? turn : {
+            ...turn,
+            finding: { ...turn.finding, proposals: (turn.finding.proposals ?? []).map((proposal) =>
+              proposal.id === proposalId ? { ...proposal, status: decided.status } : proposal) },
+          }),
+        }),
+      }))
+      setMemory(await fetchMemory())
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Решение не сохранено.'
     }
   }
 
@@ -149,13 +213,19 @@ export function App() {
   </>
 
   const task = pending[dialogue.id]
+  const retry = () => {
+    if (task?.file) void scanFile(dialogue.id, task.file)
+    else if (task) void ask(dialogue.id, task.question)
+  }
   const demo = status.mode === 'demo'
   const latest = dialogue.turns.filter(t => t.finding.sources.length).at(-1)
   const setDraft = (value: string) => setDrafts((previous) => ({ ...previous, [dialogue.id]: value }))
   return <div className="workspace">
     <Sidebar dialogues={workspace.dialogues} activeId={dialogue.id} expanded={mobilePanel === 'nav'}
       keepHistory={Boolean(workspace.keepHistory)} onHistory={() => setOverlay({ kind: 'history' })}
-      noteCount={workspace.notes.length} demo={demo} onNew={createDialogue} onNotes={() => setOverlay({ kind: 'notes' })}
+      noteCount={demo ? workspace.notes.length : memory.facts.length + memory.links.length} demo={demo}
+      onNew={createDialogue} onNotes={() => setOverlay({ kind: demo ? 'notes' : 'memory' })}
+      onTree={() => setOverlay({ kind: 'tree' })}
       onSelect={(id) => {
         if (commit((previous) => ({ ...previous, activeId: id }))) {
           setMobilePanel(null)
@@ -185,20 +255,24 @@ export function App() {
       <Conversation key={dialogue.id} dialogue={dialogue} demo={demo} status={status}
         draft={drafts[dialogue.id] ?? ''} setDraft={setDraft}
         pending={task} onAsk={(question) => void ask(dialogue.id, question)}
-        onRetry={() => task && void ask(dialogue.id, task.question)} selectedSource={selectedSource}
+        onRetry={retry} selectedSource={selectedSource}
         onSource={toggleSource} onCloseSource={() => setSelectedSource(null)}
-        onSave={(text) => setOverlay({ kind: 'save', text })} />
+        onSave={(text) => setOverlay({ kind: 'save', text })}
+        onDecide={(turnId, proposalId, approve) => decide(dialogue.id, turnId, proposalId, approve)}
+        onScan={status.ai ? (file) => void scanFile(dialogue.id, file) : undefined} />
     </main>
     <Evidence key={dialogue.id} finding={latest?.finding} turns={dialogue.turns} demo={demo} loading={task?.state === 'loading' && !latest && !dialogue.relatives?.length}
       relatives={dialogue.relatives} persistent={workspace.keepHistory}
       onOpen={({ turnId, sourceId }) => toggleSource(turnId, sourceId)}
       onChange={relatives => commit(previous => ({ ...previous, dialogues: previous.dialogues.map(d =>
         d.id === dialogue.id ? { ...d, relatives } : d) }))}
-      failed={task?.state === 'error'} onRetry={() => task && void ask(dialogue.id, task.question)}
+      failed={task?.state === 'error'} onRetry={retry}
       expanded={mobilePanel === 'evidence'} onSource={(id) => latest && toggleSource(latest.id, id)}
       onAsk={focusQuestion} />
     {overlay && <Modal title={overlay.kind === 'save' ? 'Сохранить заметку?' : overlay.kind === 'history' ?
-        (workspace.keepHistory ? 'Отключить хранение чатов?' : 'Хранить чаты на устройстве?') : 'Семейные заметки'} onClose={closeOverlay}>
+        (workspace.keepHistory ? 'Отключить хранение чатов?' : 'Хранить чаты на устройстве?') :
+        overlay.kind === 'tree' ? 'Сохранённые связи' : overlay.kind === 'memory' ? 'Память о семье' : 'Заметки браузера'}
+        onClose={closeOverlay} wide={overlay.kind === 'tree'}>
       {overlay.kind === 'history' && <>
         <p className="modal-copy">{workspace.keepHistory ?
           'Сохранённые диалоги будут удалены из памяти браузера. До перезагрузки они останутся на экране. Заметки сохранятся.' :
@@ -210,22 +284,37 @@ export function App() {
           }}>{workspace.keepHistory ? 'Отключить и удалить' : 'Сохранять'}</button>
         </div>
       </>}
-      {overlay.kind === 'notes' && <Notes notes={workspace.notes} onUpdate={(notes) => commit((previous) => ({ ...previous, notes }))}
+      {(overlay.kind === 'notes' || overlay.kind === 'memory') && <Notes key={overlay.kind}
+        local={overlay.kind === 'notes'} memory={overlay.kind === 'notes' ? { facts: workspace.notes, links: [] } : memory}
+        onAdd={async text => overlay.kind === 'notes' ? commit(w => ({
+          ...w, notes: [...w.notes, { id: crypto.randomUUID(), text }],
+        })) : changeMemory(() => addFact(text))}
+        onUpdate={async (id, text) => overlay.kind === 'notes' ? commit(w => ({
+          ...w, notes: w.notes.map(note => note.id === id ? { id, text } : note),
+        })) : changeMemory(() => updateFact(id, text))}
+        onDelete={async id => overlay.kind === 'notes' ? commit(w => ({
+          ...w, notes: w.notes.filter(note => note.id !== id),
+        })) : changeMemory(() => deleteFact(id))}
+        onDeleteLink={(id) => changeMemory(() => deleteLink(id))}
         onUse={(text) => {
           setDraft([drafts[dialogue.id], text].filter(Boolean).join('\n'))
           closeOverlay()
           setMobilePanel(null)
           requestAnimationFrame(focusQuestion)
         }} />}
+      {overlay.kind === 'tree' && <FamilyTree version={memory.links.length}
+        onDeleteLink={(id) => changeMemory(() => deleteLink(id))} />}
+      {memoryError && (overlay.kind === 'memory' || overlay.kind === 'tree') &&
+        <p className="modal-copy" role="alert">{memoryError}</p>}
       {writeError && <p className="modal-copy" role="alert">Изменения не сохранены. Проверьте доступ к локальному хранилищу и повторите.</p>}
       {overlay.kind === 'save' && <>
-        <p className="modal-copy">Заметка будет доступна в других диалогах на этом устройстве. Статус связи не изменится.</p>
+        <p className="modal-copy">Только в этом браузере. Чтобы передать заметку ИИ, вставьте её в чат.</p>
         <blockquote>{overlay.text}</blockquote>
         <div className="modal-actions">
           <button className="button" onClick={closeOverlay}>Не сохранять</button>
           <button className="button primary" onClick={() => {
             const note = { id: crypto.randomUUID(), text: overlay.text }
-            if (commit((previous) => ({ ...previous, notes: [note, ...previous.notes] }))) closeOverlay()
+            if (commit(w => ({ ...w, notes: [...w.notes, note] }))) closeOverlay()
           }}>Сохранить</button>
         </div>
       </>}

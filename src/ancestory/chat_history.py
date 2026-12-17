@@ -20,6 +20,7 @@ SourceId = Annotated[str, Field(pattern=r"^[a-zA-Z0-9._-]{1,80}$")]
 class HistoryTurn(BaseModel):
     question: str = Field(max_length=1500)
     archive_summary: str | None = Field(default=None, max_length=900)
+    scan_text: str | None = Field(default=None, max_length=8000)
     source_ids: list[SourceId] = Field(default_factory=list, max_length=8)
     search_context: str | None = Field(default=None, max_length=400)
     evidence_key: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")

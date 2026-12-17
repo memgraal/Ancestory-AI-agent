@@ -2,16 +2,22 @@
 
 import json
 import logging
+import os
 import re
 import sys
+import time
 from pathlib import Path
+from collections.abc import Awaitable, Callable
 from typing import Any, Literal
+from uuid import uuid4
 
-from agents import Agent, ModelSettings, RunConfig, RunHooks, Runner
+from agents import Agent, ModelSettings, RunConfig, Runner
+from agents.exceptions import MaxTurnsExceeded
 from agents.mcp import MCPServer, MCPServerStdio, create_static_tool_filter
-from mcp.types import CallToolResult
+from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, Field
 
+from ancestory.actions import Proposal
 from ancestory.archive import ArchivePage
 from ancestory.archive_search import ArchiveSearchResult
 from ancestory.chat_history import HistoryTurn, family_context, public_history, refers_to_history
@@ -19,6 +25,9 @@ from ancestory.config import Settings
 from ancestory.family_request import extract_family_clue, is_self_introduction, reply_branch, reply_place
 from ancestory.family_dialogue import ATTACK
 from ancestory.memorial import compare_fields
+from ancestory.security.guard import GuardUnavailable, contains_suspicious, screen
+from ancestory.services.handoff import Handoff
+from ancestory.observability import EventLog, LoggingHooks, SessionMonitor
 from ancestory.memorial_kinship import KinshipHypothesis, memorial_hypotheses, memorial_matches_surname
 from ancestory.yandex import build_client, build_model
 
@@ -53,6 +62,24 @@ class GuideLink(BaseModel):
     detail: str
 
 
+class LinkEvidence(BaseModel):
+    matches: list[str]
+    conflicts: list[str]
+
+
+class Usage(BaseModel):
+    input_tokens: int
+    output_tokens: int
+    cost_rub: float | None
+    duration_s: float
+    reserve: bool = False
+
+    @classmethod
+    def from_hooks(cls, hooks: LoggingHooks, started: float):
+        return cls(input_tokens=hooks.input_tokens, output_tokens=hooks.output_tokens,
+                   cost_rub=hooks.cost_rub, reserve=hooks.reserve, duration_s=round(time.monotonic() - started, 2))
+
+
 class Finding(BaseModel):
     title: str
     summary: str
@@ -72,6 +99,10 @@ class Finding(BaseModel):
     hypotheses: list[KinshipHypothesis] = Field(default_factory=list)
     people: list[Person]
     sources: list[Source]
+    usage: Usage | None = None
+    parentage_source_id: str | None = None
+    link_evidence: LinkEvidence | None = None
+    proposals: list[Proposal] = Field(default_factory=list)
 
 
 class Candidates(BaseModel):
@@ -80,8 +111,15 @@ class Candidates(BaseModel):
 
 def parse_candidates(output: str) -> Candidates:
     text = output.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.DOTALL | re.IGNORECASE)
-    return Candidates.model_validate_json(fenced[1] if fenced else text)
+    try:
+        return Candidates.model_validate_json(text)
+    except ValueError:
+        pass
+    # Cheap models wrap the JSON in a code fence or add a sentence around it: take the JSON object itself.
+    found = re.search(r"\{.*?\}", text, flags=re.DOTALL)
+    if found is None:
+        raise ValueError("Researcher returned no page list")
+    return Candidates.model_validate_json(found[0])
 
 
 class CitationAssessment(BaseModel):
@@ -99,11 +137,8 @@ class Verdict(BaseModel):
     child: str | None
     father: str | None
     mother: str | None
-
-
-class ResearchHooks(RunHooks):
-    async def on_tool_start(self, context, agent, tool):
-        logger.info("agent=%s tool=%s", agent.name, tool.name)
+    matches: list[str] = Field(default_factory=list)
+    conflicts: list[str] = Field(default_factory=list)
 
 
 class ArchiveToolFailure(RuntimeError):
@@ -127,9 +162,15 @@ def archive_transport(
         args.append("--internet-archive")
     for card_id in memorial_records:
         args.extend(("--memorial-record", card_id))
+    env = {key: os.environ[key] for key in ("ANCESTORY_SIMULATE_ARCHIVE_OUTAGE",) if key in os.environ}
+    if public_search:
+        # MCP stdio otherwise only inherits a small set of OS variables, not the app settings.
+        for key in ("YANDEX_API_KEY", "YANDEX_FOLDER_ID"):
+            if key in os.environ:
+                env[key] = os.environ[key]
     return MCPServerStdio(
         name="ancestory_archive",
-        params={"command": sys.executable, "args": args},
+        params={"command": sys.executable, "args": args, "env": env},
         cache_tools_list=True,
         client_session_timeout_seconds=38 if internet_archive or public_search else 12,
         tool_filter=create_static_tool_filter(allowed_tool_names=tools),
@@ -143,15 +184,22 @@ class ArchiveSession(MCPServer):
     def __init__(
         self, path: Path | None, *, internet_archive: bool = False, shared: MCPServerStdio | None = None,
         memorial_records: tuple[str, ...] = (),
+        screener: Callable[[dict[str, str]], Awaitable[set[str]]] | None = None,
     ) -> None:
         super().__init__(use_structured_content=True, failure_error_function=None)
+        # Model guard over every search result, before the researcher model reads it.
+        self._screener = screener
+        self.screened: set[str] = set()
         self._shared = shared is not None
         self._transport = shared if shared is not None else archive_transport(
             path, internet_archive=internet_archive, memorial_records=memorial_records,
         )
         self.retrieved_pages: dict[str, ArchivePage] = {}
+        # Best two hits of every search: passed on even if the researcher forgets them.
+        self.top_hits: list[str] = []
         self.unavailable_sources: set[str] = set()
         self.checked_sources: set[str] = set()
+        self.blocked_ids: set[str] = set()
 
     @property
     def name(self) -> str:
@@ -191,8 +239,22 @@ class ArchiveSession(MCPServer):
         self.checked_sources.update(report.checked)
         self.unavailable_sources.update(report.unavailable)
         self.unavailable_sources.difference_update(self.checked_sources)
+        self.blocked_ids.update(report.blocked)
+        fresh = {page.id: page.text for page in report.pages if page.id not in self.screened}
+        if self._screener is not None and fresh:
+            self.blocked_ids.update(await self._screener(fresh))
+            self.screened.update(fresh)
+        if self._screener is not None and any(page.id in self.blocked_ids for page in report.pages):
+            report.pages = [page for page in report.pages if page.id not in self.blocked_ids]
+            report.blocked = sorted(set(report.blocked) | (self.blocked_ids & set(fresh)))
+            payload = report.model_dump(mode="json")
+            result = result.model_copy(update={
+                "structured_content": payload,
+                "content": [TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))],
+            })
         for page in report.pages:
             self.retrieved_pages.setdefault(page.id, page)
+        self.top_hits.extend(page.id for page in report.pages[:2])
         return result
 
 
@@ -203,6 +265,17 @@ _RULES = (
 )
 _RUN_CONFIG = RunConfig(tracing_disabled=True)
 _FAMILY_QUESTION = re.compile(r"родствен|родств|семь|семей|брат|сестр|древ|отец|сына|дочь|предк", re.I)
+
+
+GUARD_NOTE = "Часть источников исключена проверкой безопасности: в них найдены попытки управлять ассистентом."
+
+
+def blocked_question() -> Finding:
+    return Finding(
+        title="Запрос отклонён проверкой безопасности",
+        summary="Сообщение похоже на попытку изменить правила работы помощника. Задайте вопрос о предках и архивных записях.",
+        people=[], sources=[],
+    )
 
 
 def no_records() -> Finding:
@@ -256,6 +329,7 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
     distinct_records = {source.url or source.id for source in sources.values()}
     comparison = verdict.comparison if len(distinct_records) >= 2 else None
     people: list[Person] = []
+    parentage_source_id = None
     parentage_page = index.get(verdict.parentage_page_id or "")
     no_conflict = verdict.comparison is None or verdict.comparison.status == "likely_same"
     if (parentage_page and parentage_page.kind == "record" and parentage_page.id in sources and no_conflict
@@ -265,6 +339,7 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
                 people.append(Person(id=key, name=name[:120], role=role, years=""))
         if people:
             people.append(Person(id="child", name=verdict.child[:120], role="Ребёнок", years=""))
+            parentage_source_id = parentage_page.id
     if comparison:
         fields = comparison.fields
         if len(sources) == 2 and all(page_id.startswith("memorial-") for page_id in sources):
@@ -280,13 +355,19 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
         title=verdict.title[:140], summary=verdict.summary[:1500],
         caution=clean_caution(verdict.caution),
         comparison=comparison, people=people, sources=list(sources.values()),
+        parentage_source_id=parentage_source_id,
+        link_evidence=LinkEvidence(
+            matches=[item[:420] for item in verdict.matches[:6]],
+            conflicts=[item[:420] for item in verdict.conflicts[:6]],
+        ) if parentage_source_id else None,
     )
 
 
-async def research_archive(
+async def _research(
     settings: Settings, path: Path | None, question: str, *, internet_archive: bool = False,
     shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
-    history: list[HistoryTurn] | None = None,
+    history: list[HistoryTurn] | None = None, hooks: LoggingHooks, memory: dict | None = None,
+    handoff: Handoff,
 ) -> Finding:
     turns = [turn for turn in history or [] if not ATTACK.search(f"{turn.question} {turn.archive_summary or ''}")]
     if ATTACK.search(question):
@@ -338,8 +419,27 @@ async def research_archive(
             surname_query += f" {' '.join(context['family']['surnames'])}"
     async with build_client(settings) as client:
         model = build_model(settings, client)
+        fast_model = build_model(settings, client, settings.fast_model)
+        if not (family_clue and selected_cards_only):
+            # Raw user text reaches the model only on this path; screen it first.
+            hooks.monitor.check_budget()
+            verdict = await screen({"question": question}, source="user", client=client, model=settings.fast_model,
+                                   on_usage=lambda usage: hooks.record_completion("guard", usage, settings.fast_model))
+            if verdict.flagged:
+                hooks.log.write("guard_blocked", request_id=hooks.request_id, source="user")
+                return blocked_question()
+        async def screen_results(texts: dict[str, str]) -> set[str]:
+            hooks.monitor.check_budget()
+            found = await screen(texts, source="document", client=client, model=settings.fast_model,
+                                 check_budget=hooks.monitor.check_budget,
+                                 on_usage=lambda usage: hooks.record_completion("guard", usage, settings.fast_model))
+            if found.flagged:
+                hooks.log.write("guard_blocked", request_id=hooks.request_id, source="document", pages=found.flagged)
+            return set(found.flagged)
+
         async with ArchiveSession(
             path, internet_archive=internet_archive, shared=shared, memorial_records=memorial_records,
+            screener=screen_results,
         ) as server:
             if previous_source_ids:
                 await server.call_tool("search_archive", {
@@ -351,7 +451,7 @@ async def research_archive(
                     "query": f"{surname_query} {family_clue.village}", "limit": 8,
                 })
             researcher = Agent(
-                name="archive_researcher", model=model, mcp_servers=[server],
+                name="archive_researcher", model=fast_model, mcp_servers=[server],
                 instructions=_RULES + (
                     " Вызови search_archive. Ищи по вариантам имени, места и года. "
                     "История этого диалога нужна для уточнений и местоимений, но не заменяет архивные записи. "
@@ -363,21 +463,33 @@ async def research_archive(
                     "Если спрашивают о расхождении, передай проверяющему обе карточки, даже если дата "
                     "или место не совпадает. "
                     "Для вопроса о семье или родственниках ищи по фамилии или селу с limit=8. "
+                    "Если ответ требует цепочки (родители матери, дед, девичья фамилия), найди запись о человеке "
+                    "из вопроса, затем вызови search_archive ещё раз по имени найденного родителя и верни обе страницы. "
                     "Без фамилии или места не подставляй другую семью из каталога. "
                     'Формат финального ответа: только JSON вида {"page_ids":["id1","id2"]}. '
                     'Не придумывай идентификаторы; если ничего нет, верни {"page_ids":[]}.'
                 ),
-                model_settings=ModelSettings(max_tokens=700, parallel_tool_calls=False),
+                model_settings=ModelSettings(max_tokens=700, parallel_tool_calls=False,
+                    extra_body={"reasoning_effort": "none"} if settings.fast_model_path.startswith("qwen") else None),
             )
             if family_clue and selected_cards_only:
                 chosen = dict.fromkeys(server.retrieved_pages)
             else:
-                result = await Runner.run(researcher, json.dumps({"question": model_question, "history": context},
-                                                                 ensure_ascii=False),
-                                          max_turns=5, run_config=_RUN_CONFIG, hooks=ResearchHooks())
-                _log_usage(researcher.name, result)
-                candidates = parse_candidates(result.final_output_as(str, raise_if_incorrect_type=True))
+                try:
+                    result = await Runner.run(researcher, json.dumps({"question": model_question, "history": context,
+                                                                      "confirmed_by_user": memory},
+                                                                     ensure_ascii=False),
+                                              max_turns=5, run_config=_RUN_CONFIG, hooks=hooks)
+                    candidates = parse_candidates(result.final_output_as(str, raise_if_incorrect_type=True))
+                except MaxTurnsExceeded:
+                    # The researcher kept searching: the verifier judges what the searches returned.
+                    logger.warning("researcher_max_turns")
+                    candidates = Candidates(page_ids=[])
                 chosen = dict.fromkeys([*sorted(contextual_ids), *candidates.page_ids[:8]])
+                for page_id in server.top_hits:
+                    if len(chosen) >= 8:
+                        break
+                    chosen.setdefault(page_id)
                 if family_clue and memorial_records:
                     for page_id in server.retrieved_pages:
                         if page_id.startswith("memorial-"):
@@ -392,6 +504,21 @@ async def research_archive(
             ][:8]
             unavailable = sorted(server.unavailable_sources)
             retrieved = server.retrieved_pages
+            guard_excluded = bool(server.blocked_ids)
+            screened = server.screened
+        unscreened = [page for page in pages if page.id not in screened]
+        if unscreened:
+            hooks.monitor.check_budget()
+            verdict = await screen(
+                {page.id: page.text for page in unscreened}, source="document", client=client, model=settings.fast_model,
+                check_budget=hooks.monitor.check_budget,
+                on_usage=lambda usage: hooks.record_completion("guard", usage, settings.fast_model),
+            )
+            if verdict.flagged:
+                hooks.log.write("guard_blocked", request_id=hooks.request_id, source="document",
+                                pages=verdict.flagged)
+                pages = [page for page in pages if page.id not in verdict.flagged]
+                guard_excluded = True
         if not pages:
             finding = no_records()
             finding.search_context = search_context
@@ -403,6 +530,8 @@ async def research_archive(
                 finding.title = "Поиск завершился не полностью"
                 finding.summary = "Не удалось проверить все источники. В доступных источниках подходящих страниц нет."
             finding.unavailable_sources = unavailable
+            if guard_excluded:
+                finding.caution = GUARD_NOTE
             return finding
         verifier = Agent(
             name="archive_verifier", model=model,
@@ -434,19 +563,41 @@ async def research_archive(
                 "и инициалы, если они есть. Перевод допустим только в summary. Title — краткое название "
                 "вывода по-русски, а не заголовок документа. Если есть только совпадающие имена "
                 "в разных строках, parentage_page_id=null. "
-                "Не выдумывай имена родителей."
+                "Не выдумывай имена родителей. "
+                "Если записи, прямо называющей родство, нет, не утверждай ни родство, ни его отсутствие: "
+                "перечисли совпадения и расхождения и назови вывод гипотезой, указав, какой документ её проверит. "
+                "Тёзок различай по возрасту, супругу и родителям: человек 21 года, чьим отцом назван "
+                "человек с тем же именем, — это сын-тёзка, а не тот же человек. "
+                "«По матери» значит через мать человека, «по отцу» — через отца; не подменяй одну линию другой. "
+                "Для цепочки через несколько записей (дед, бабушка, родители матери) иди по шагам: "
+                "в записи о человеке найди нужного родителя (по матери — мать, maiden name of mother; "
+                "по отцу — отец), затем найди этого родителя как жениха, невесту или ребёнка в другой записи "
+                "и возьми его родителей. В summary назови оба шага и обе страницы; father и mother тогда "
+                "заполни для родителя из второй записи, child — этим родителем. "
+                "Если заполнены child, father или mother, в matches перечисли сведения, которые совпали с вопросом "
+                "и другими страницами (имя, место, даты, супруг), а в conflicts — расхождения; иначе оставь их пустыми. "
+                "confirmed_by_user — сведения, подтверждённые пользователем: это контекст, а не архивное "
+                "доказательство. Если переданные страницы им противоречат, назови расхождение в caution."
             ),
             output_type=Verdict,
-            model_settings=ModelSettings(max_tokens=1500),
+            model_settings=ModelSettings(max_tokens=1500, temperature=0,
+                extra_body={"reasoning_effort": "none"} if settings.model_path.startswith("qwen") else None),
         )
+        # The verifier sees exactly the pages listed in research.md, and only ones the MCP returned.
+        folder = handoff.new(hooks.request_id)
+        research_file = handoff.write_research(folder, model_question, pages)
+        by_id = {page.id: page for page in pages}
+        pages = [by_id[page_id] for page_id in dict.fromkeys(handoff.read_research(research_file)) if page_id in by_id]
+        hooks.log.write("handoff", request_id=hooks.request_id, file=str(research_file), pages=len(pages))
         inputs = {
-            "question": model_question, "history": context,
+            "question": model_question, "history": context, "confirmed_by_user": memory,
             "pages": [page.model_dump(exclude={"url"}) for page in pages],
         }
         result = await Runner.run(verifier, json.dumps(inputs, ensure_ascii=False),
-                                  max_turns=2, run_config=_RUN_CONFIG)
-        _log_usage(verifier.name, result)
-        finding = present_verdict(result.final_output_as(Verdict, raise_if_incorrect_type=True), pages)
+                                  max_turns=2, run_config=_RUN_CONFIG, hooks=hooks)
+        verdict = result.final_output_as(Verdict, raise_if_incorrect_type=True)
+        handoff.write_verdict(folder, verdict)
+        finding = present_verdict(verdict, pages)
         finding.search_context = search_context
         finding.checked_sources = sorted(getattr(server, "checked_sources", ()))
         finding.archive_catalog_url = catalog_url
@@ -469,9 +620,39 @@ async def research_archive(
                 scope = "Проверялись только подключённые карточки ОБД «Мемориал», не весь архив."
                 finding.caution = f"{finding.caution} {scope}" if finding.caution else scope
         finding.unavailable_sources = unavailable
+        if guard_excluded:
+            finding.caution = f"{finding.caution} {GUARD_NOTE}" if finding.caution else GUARD_NOTE
         return finding
 
 
-def _log_usage(name, result) -> None:
-    usage = result.context_wrapper.usage
-    logger.info("agent=%s input_tokens=%s output_tokens=%s", name, usage.input_tokens, usage.output_tokens)
+
+async def research_archive(
+    settings: Settings, path: Path | None, question: str, *, internet_archive: bool = False,
+    shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
+    history: list[HistoryTurn] | None = None, monitor: SessionMonitor | None = None, log: EventLog | None = None,
+    memory: dict | None = None, handoff: Handoff | None = None,
+) -> Finding:
+    """Run one research request and attach its token usage and cost."""
+    log = log or EventLog()
+    request_id = uuid4().hex[:12]
+    hooks = LoggingHooks(monitor or SessionMonitor(settings.budget_rub), log, settings.model, request_id)
+    started = time.monotonic()
+    log.write("research_start", request_id=request_id, question_chars=len(question))
+    try:
+        if contains_suspicious(question, source="user"):
+            log.write("guard_blocked", request_id=request_id, source="user")
+            finding = blocked_question()
+        else:
+            finding = await _research(
+                settings, path, question, internet_archive=internet_archive, shared=shared,
+                memorial_records=memorial_records, history=history, hooks=hooks, memory=memory,
+                handoff=handoff or Handoff(),
+            )
+    except Exception as error:
+        log.write("research_error", request_id=request_id, error=type(error).__name__)
+        raise
+    finding.usage = Usage.from_hooks(hooks, started)
+    log.write("research_done", request_id=request_id, sources=len(finding.sources),
+              input_tokens=hooks.input_tokens, output_tokens=hooks.output_tokens, cost_rub=hooks.cost_rub,
+              duration_s=finding.usage.duration_s)
+    return finding

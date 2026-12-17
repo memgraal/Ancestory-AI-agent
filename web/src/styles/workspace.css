@@ -168,6 +168,7 @@ summary { cursor: pointer; color: var(--accent); font-weight: 750; font-size: 12
 .family-legend i { width: 13px; border-top: 1px dashed #61755b; }
 .source-count { border-radius: 4px; padding: 3px 5px; background: #f3f4ef; font-size: 10px; font-weight: 850; color: var(--mute); }
 .source-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.source-list > li { min-width: 0; }
 .source-row { background: #fafaf7; border: 1px solid #edeee8; width: 100%; border-radius: 6px; display: flex; align-items: center; gap: 8px; padding: 8px; text-align: left; }
 .source-number { color: var(--mute); font-size: 10px; font-weight: 800; }
 .source-info { min-width: 0; flex: 1; }
@@ -214,4 +215,44 @@ summary { cursor: pointer; color: var(--accent); font-weight: 750; font-size: 12
   .breadcrumb-parent, .breadcrumb-slash { display: none; }
   .conversation-inner, .composer-wrap { padding-inline: 15px; }
   .answer-actions { align-items: flex-end; }
+}
+
+.usage-line { margin: 12px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
+.memory-heading { margin: 16px 0 6px; font-size: 13px; font-weight: 650; color: var(--mute); }
+.proposals { margin-top: 16px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+.proposals-title { margin: 0 0 8px; font-size: 13px; color: var(--mute); }
+.proposal { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 6px 0; flex-wrap: wrap; }
+.proposal > span { min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; }
+.proposal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.proposal-status { font-size: 13px; color: var(--mute); }
+.proposal-status.approved { color: var(--accent); font-weight: 600; }
+.tree-scroll { overflow: auto; max-height: 52vh; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); }
+.tree-node rect { fill: var(--panel); stroke: var(--accent); stroke-width: 1.2; }
+.tree-node text { font-size: 12px; fill: var(--ink); }
+.tree-node .tree-node-note { font-size: 10px; fill: var(--mute); }
+.tree-edge { cursor: pointer; }
+.tree-edge-hit { fill: none; stroke: transparent; stroke-width: 14; }
+.tree-edge-line { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.tree-edge.active .tree-edge-line, .tree-edge:hover .tree-edge-line { stroke-width: 3; }
+.link-card { margin-top: 14px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; }
+.link-card h3 { margin: 0 0 6px; font-size: 15px; }
+.link-evidence { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 10px 0; }
+.link-evidence h4 { margin: 0 0 4px; font-size: 13px; }
+.link-evidence ul { margin: 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; list-style: disc; }
+.link-evidence li + li { margin-top: 3px; }
+.answer-summary { white-space: pre-wrap; }
+
+/* Memory list: text and its buttons share one row instead of stacking. */
+.notes .note-list li { display: flex; align-items: flex-start; gap: 8px; }
+.notes .note-list li > p { flex: 1; min-width: 0; }
+.notes .note-list li > form { flex: 1; min-width: 0; }
+.notes .note-list li > .note-controls { margin-top: 0; flex-shrink: 0; }
+
+/* The confirmed tree grows sideways with every generation: give it room, center small trees. */
+.modal.modal-wide { width: min(860px, calc(100% - 32px)); }
+.tree-scroll svg { display: block; margin-inline: auto; }
+@media (max-width: 520px) {
+  .notes .note-list li { flex-direction: column; }
+  .notes .note-list li > p { flex: auto; }
+  .link-evidence { grid-template-columns: minmax(0, 1fr); }
 }

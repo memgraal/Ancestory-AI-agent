@@ -1,5 +1,6 @@
+import { Proposals } from './Proposals'
 import {
-  ArrowDownIcon, ArrowUpIcon, BookmarkSimpleIcon, BookOpenTextIcon, GitForkIcon,
+  ArrowDownIcon, ArrowUpIcon, BookmarkSimpleIcon, FileImageIcon, BookOpenTextIcon, GitForkIcon,
   InfoIcon, MapPinIcon, UserIcon,
 } from '@phosphor-icons/react'
 import { useEffect, useRef, type FormEvent } from 'react'
@@ -48,11 +49,12 @@ function RecordComparison({ comparison }: { comparison: NonNullable<Finding['com
   </section>
 }
 
-function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onAsk, citedTurn, onCitation }: {
+function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onAsk, citedTurn, onCitation, onDecide }: {
   citedTurn?: Turn; onCitation: (turnId: string, id: string) => void
   turn: Turn; demo: boolean; sourceId?: string; onSource: (id: string) => void
   onCloseSource: () => void; onSave: (text: string) => void
   onAsk?: (text: string) => void
+  onDecide: (proposalId: string, approve: boolean) => Promise<string | null>
 }) {
   const { finding } = turn
   const caution = optionalText(finding.caution)
@@ -76,6 +78,14 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onAsk, 
       {finding.archive_catalog_url && <a className="button source-link" href={finding.archive_catalog_url}
         target="_blank" rel="noopener noreferrer">Открыть архивный каталог</a>}
       {finding.comparison && <RecordComparison comparison={finding.comparison} />}
+      {finding.link_evidence && (finding.link_evidence.matches.length > 0 || finding.link_evidence.conflicts.length > 0)
+        && <div className="link-evidence">
+          <div><h4>Совпало</h4>{finding.link_evidence.matches.length
+            ? <ul>{finding.link_evidence.matches.map((item) => <li key={item}>{item}</li>)}</ul> : <p>—</p>}</div>
+          <div><h4>Противоречит</h4>{finding.link_evidence.conflicts.length
+            ? <ul>{finding.link_evidence.conflicts.map((item) => <li key={item}>{item}</li>)}</ul>
+            : <p>Противоречий не найдено</p>}</div>
+        </div>}
       <HypothesisDetails finding={finding} onSource={onSource} />
       {caution && <p className="caution"><InfoIcon size={17} aria-hidden /><span>{caution}</span></p>}
       {!!finding.unavailable_sources?.length && <p className="caution">
@@ -106,15 +116,20 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onAsk, 
         </a>)}
       </details>}
       {finding.family_note && <button className="text-button save-family" onClick={() => onSave(finding.family_note!)}>
-        <BookmarkSimpleIcon size={16} aria-hidden /> Сохранить сведения для других чатов</button>}
+        <BookmarkSimpleIcon size={16} aria-hidden /> В заметки браузера</button>}
       {finding.follow_up && <p className="follow-up">{finding.follow_up}</p>}
       {onAsk && !!finding.actions?.length && <div className="reply-options">{finding.actions.map((action) =>
         <button key={action} className="button" onClick={() => onAsk(action)}>{action}</button>)}</div>}
+      <Proposals proposals={finding.proposals ?? []} onDecide={onDecide} />
+      {finding.usage && <p className="usage-line">
+        {finding.usage.duration_s.toFixed(1)} с · {finding.usage.input_tokens + finding.usage.output_tokens} токенов
+        {finding.usage.cost_rub != null && ` · ${finding.usage.reserve ? 'резерв' : '≈'} ${finding.usage.cost_rub.toFixed(2)} ₽`}
+      </p>}
     </div>
   </article>
 }
 
-export interface Pending { question: string; state: 'loading' | 'error'; message?: string }
+export interface Pending { question: string; state: 'loading' | 'error'; message?: string; file?: File }
 
 interface DraftProps {
   draft: string
@@ -122,11 +137,13 @@ interface DraftProps {
 }
 
 export function Conversation({ dialogue, demo, status, pending, selectedSource,
-  onAsk, onRetry, onSource, onCloseSource, onSave, draft, setDraft }: DraftProps & {
+  onAsk, onRetry, onSource, onCloseSource, onSave, draft, setDraft, onScan, onDecide }: DraftProps & {
   demo: boolean; status: WorkspaceStatus
   dialogue: Dialogue; pending?: Pending; selectedSource: SelectedSource | null
   onAsk: (question: string) => void; onRetry: () => void
   onSource: (turnId: string, sourceId: string) => void; onCloseSource: () => void; onSave: (text: string) => void
+  onDecide: (turnId: string, proposalId: string, approve: boolean) => Promise<string | null>
+  onScan?: (file: File) => void
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const userSubmitted = useRef(false)
@@ -155,12 +172,13 @@ export function Conversation({ dialogue, demo, status, pending, selectedSource,
           </div>}
           {dialogue.turns.map((turn) => <div className="turn" key={turn.id}>
             <Question text={turn.question} />
-              <Answer turn={turn} demo={demo} sourceId={selectedSource?.turnId === turn.id ? selectedSource.sourceId : undefined}
+            <Answer turn={turn} demo={demo} sourceId={selectedSource?.turnId === turn.id ? selectedSource.sourceId : undefined}
                citedTurn={turn.finding.sources.length ? turn : turn.finding.evidence_key ?
                  dialogue.turns.find(t => t.finding.evidence_key === turn.finding.evidence_key && t.finding.sources.length) : undefined}
                onCitation={onSource}
               onAsk={!pending && turn === dialogue.turns.at(-1) ? onAsk : undefined}
-              onSource={(id) => onSource(turn.id, id)} onCloseSource={onCloseSource} onSave={onSave} />
+              onSource={(id) => onSource(turn.id, id)} onCloseSource={onCloseSource} onSave={onSave}
+              onDecide={(id, approve) => onDecide(turn.id, id, approve)} />
           </div>)}
           {pending && <div className="turn">
             <Question text={pending.question} />
@@ -170,14 +188,16 @@ export function Conversation({ dialogue, demo, status, pending, selectedSource,
         </div>
       </div>
     </div>
-    <Composer status={status} draft={draft} setDraft={setDraft} busy={pending?.state === 'loading'} onSubmit={onAsk}
+    <Composer status={status} draft={draft} setDraft={setDraft} busy={pending?.state === 'loading'} onSubmit={onAsk} onScan={onScan}
       onLatest={() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'instant' })} />
   </div>
 }
 
-function Composer({ status, busy, onSubmit, onLatest, draft, setDraft }: DraftProps & {
+function Composer({ status, busy, onSubmit, onLatest, draft, setDraft, onScan }: DraftProps & {
   status: WorkspaceStatus; busy: boolean; onSubmit: (question: string) => void; onLatest: () => void
+  onScan?: (file: File) => void
 }) {
+  const fileRef = useRef<HTMLInputElement>(null)
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (busy || !draft.trim() || draft.length > 1500) return
@@ -196,6 +216,15 @@ function Composer({ status, busy, onSubmit, onLatest, draft, setDraft }: DraftPr
         }}
         onChange={(event) => setDraft(event.target.value)} />
       <div className="composer-actions">
+        {onScan && <>
+          <input ref={fileRef} type="file" hidden accept=".jpg,.jpeg,.png,.webp,.pdf" onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file) onScan(file)
+            event.target.value = ''
+          }} />
+          <button className="icon-button" type="button" aria-label="Прочитать скан" title="Прочитать скан в Yandex AI Studio (у PDF — первая страница)"
+            disabled={busy} onClick={() => fileRef.current?.click()}><FileImageIcon size={18} aria-hidden /></button>
+        </>}
         <button className="icon-button" aria-label="К последнему сообщению" title="К последнему сообщению"
           type="button" onClick={onLatest}><ArrowDownIcon size={17} aria-hidden /></button>
         <button className="icon-button send-button" aria-label="Отправить вопрос" disabled={busy || !draft.trim() || draft.length > 1500}>
@@ -205,7 +234,7 @@ function Composer({ status, busy, onSubmit, onLatest, draft, setDraft }: DraftPr
     </form>
     <p className="composer-caption">{draft.length > 1500 ? 'Сократите вопрос до 1500 символов.' :
       status.mode === 'demo' ? 'Учебные записи не подтверждают реальное родство.' :
-        `${status.ai ? 'Диалог и фрагменты обрабатывает Yandex AI Studio. ' : 'Поиск без ИИ. '}
+        `${status.ai ? 'Диалог, память, источники и сканы обрабатывает Yandex AI Studio. ' : 'Поиск без ИИ. '}
          ${status.public_search ? 'Имя и фамилия для поиска передаются в открытые указатели' + (status.ai ? ' и Яндекс Поиск.' : '.') : ''}`}</p>
   </footer>
 }

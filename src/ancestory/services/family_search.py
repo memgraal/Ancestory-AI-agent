@@ -13,6 +13,9 @@ from ancestory.chat_history import HistoryTurn
 from ancestory.config import Settings
 from ancestory.directories import BOOK, BOOK_SITE, EDITIONS, NOVGOROD, ROMANIAN, Directories, latin, name_prefix
 from ancestory.family_dialogue import ATTACK, Family, parse_dialogue
+from ancestory.observability import BudgetExceeded, SessionMonitor
+from ancestory.security.guard import GuardUnavailable
+from ancestory.services.handoff import Handoff
 from ancestory.memorial_kinship import memorial_hypotheses
 from ancestory.russian_archives import OBD, POLK
 from ancestory.services.archive_research import Comparison, Finding, GuideLink, Verdict, make_source, present_verdict, research_archive
@@ -240,7 +243,7 @@ def _summary(f: Family, pages: list[ArchivePage], report: ArchiveSearchResult) -
     return "\n\n".join(paragraphs)
 
 
-async def _verify(settings: Settings, family: Family, pages: list[ArchivePage]) -> Finding:
+async def _verify(settings: Settings, family: Family, pages: list[ArchivePage], monitor: SessionMonitor | None) -> Finding:
     # Give the two agents a private, request-scoped read-only corpus. The
     # researcher's MCP cannot issue network queries with arbitrary names.
     with tempfile.TemporaryDirectory() as work:
@@ -250,11 +253,12 @@ async def _verify(settings: Settings, family: Family, pages: list[ArchivePage]) 
             f"Сопоставь записи: {family.label()}. Проверь варианты написания, даты, отчества. "
             f"Проверь страницы по запросу id:{' '.join(p.id for p in pages)}. "
             "Какие различия важны и каким документом проверить родство?"
-        ))
+        ), monitor=monitor, handoff=Handoff(Path(work) / "handoff"))
 
 
 class FamilySearch:
-    def __init__(self, extra: list[SearchSource], settings: Settings | None):
+    def __init__(self, extra: list[SearchSource], settings: Settings | None, *, monitor: SessionMonitor | None = None):
+        self.monitor = monitor
         self.extra = extra
         self.settings = settings
         self.directories = Directories()
@@ -304,7 +308,7 @@ class FamilySearch:
                                        int(bool(f.patronymic) and f.patronymic.lower() in p.text.lower())))
         if question == VERIFY and self.settings and pages:
             try:
-                analysis = await asyncio.wait_for(_verify(self.settings, f, pages), 50)
+                analysis = await asyncio.wait_for(_verify(self.settings, f, pages, self.monitor), 50)
                 if analysis.sources:
                     analysis.links = links_for(f)
                     analysis.family_note = f.note()
@@ -312,6 +316,8 @@ class FamilySearch:
                     analysis.unavailable_sources = report.unavailable
                     analysis.caution = "Сверка указателей не доказывает родство с вашей семьёй."
                     return analysis
+            except (BudgetExceeded, GuardUnavailable):
+                raise
             except Exception as error:
                 logger.warning("verification_error=%s", type(error).__name__)
             report.unavailable.append("сверка ИИ")

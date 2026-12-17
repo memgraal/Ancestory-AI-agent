@@ -1,4 +1,4 @@
-import { BookmarkSimpleIcon, ChatCenteredTextIcon, GitForkIcon, PlusIcon } from '@phosphor-icons/react'
+import { BookmarkSimpleIcon, ChatCenteredTextIcon, GitForkIcon, PlusIcon, TreeStructureIcon } from '@phosphor-icons/react'
 import type { Dialogue } from '../types'
 
 interface Props {
@@ -12,6 +12,7 @@ interface Props {
   onNotes: () => void
   keepHistory: boolean
   onHistory: () => void
+  onTree: () => void
 }
 
 export function Brand() {
@@ -21,7 +22,7 @@ export function Brand() {
   </div>
 }
 
-export function Sidebar({ dialogues, activeId, expanded, noteCount, demo, onNew, onSelect, onNotes, keepHistory, onHistory }: Props) {
+export function Sidebar({ dialogues, activeId, expanded, noteCount, demo, onNew, onSelect, onNotes, onTree, keepHistory, onHistory }: Props) {
   return <aside className={`sidebar${expanded ? ' expanded' : ''}`} id="workspace-nav">
     <Brand />
     <button className="button new-chat" onClick={onNew}>
@@ -40,8 +41,11 @@ export function Sidebar({ dialogues, activeId, expanded, noteCount, demo, onNew,
       </ul>
     </nav>
     <footer className="sidebar-bottom">
+      {!demo && <button className="history-item memory-button" onClick={onTree}>
+        <TreeStructureIcon size={18} aria-hidden /> Сохранённые связи
+      </button>}
       <button className="history-item memory-button" onClick={onNotes}>
-        <BookmarkSimpleIcon size={18} aria-hidden /> Семейные заметки
+        <BookmarkSimpleIcon size={18} aria-hidden /> {demo ? 'Учебные заметки' : 'Память о семье'}
         {noteCount > 0 && <span className="note-count">{noteCount}</span>}
       </button>
       <label className="history-choice">

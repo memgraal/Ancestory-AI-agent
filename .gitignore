@@ -163,6 +163,8 @@ venv.bak/
 /exports/
 /web/node_modules/
 /archive-data/
+/data/runtime/
+/logs/
 
 # Conda environments
 conda-meta/

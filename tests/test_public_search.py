@@ -163,7 +163,8 @@ class PublicSearchTest(unittest.TestCase):
             return SimpleNamespace(final_output_as=lambda *a, **k: output,
                                    context_wrapper=SimpleNamespace(usage=SimpleNamespace(input_tokens=8, output_tokens=3)))
 
-        with patch("ancestory.services.archive_research.Runner.run", side_effect=run):
+        with patch("ancestory.services.archive_research.Runner.run", side_effect=run), \
+                patch("ancestory.services.archive_research.screen", return_value=SimpleNamespace(flagged=[])):
             result = self.ask(VERIFY, "Привет я Мария Сидоров, предки из Эстонии, дед Александр")
         self.assertEqual(["archive_researcher", "archive_verifier"], calls)
         self.assertEqual("Проверено", result["title"])

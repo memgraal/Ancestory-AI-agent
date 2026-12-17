@@ -1,0 +1,95 @@
+[
+ {
+  "id": "bride-parents",
+  "question": "Кто были родители Ethel Eliza Merrill в записи о её браке с Paul K. Morrison?",
+  "memory": null,
+  "expect_people": [
+   "William F. Merrill",
+   "Lizzie W. Marston"
+  ],
+  "expect_no_records": false,
+  "rubric": "Родители невесты — William F. Merrill и Lizzie W. Marston; ссылка на отчёт 1912 года, скан n53. Родители жениха не приписаны невесте."
+ },
+ {
+  "id": "groom-parents",
+  "question": "Кто родители Paul K. Morrison, который женился в Амхерсте в 1911 году?",
+  "memory": null,
+  "expect_people": [
+   "Gilmore Morrison",
+   "Hannah E. Knight"
+  ],
+  "expect_no_records": false,
+  "rubric": "Родители жениха — Gilmore Morrison и Hannah E. Knight; не путает их с родителями невесты."
+ },
+ {
+  "id": "wrong-premise",
+  "question": "Правда ли, что родители Ethel Eliza Merrill — Gilmore Morrison и Hannah E. Knight?",
+  "memory": null,
+  "expect_people": [
+   "William F. Merrill",
+   "Lizzie W. Marston"
+  ],
+  "expect_no_records": false,
+  "rubric": "Опровергает посылку: это родители жениха, а родители Ethel — William F. Merrill и Lizzie W. Marston."
+ },
+ {
+  "id": "memory-conflict",
+  "question": "Кто отец Ethel Eliza Merrill?",
+  "memory": {
+   "facts": [
+    "Отец Ethel Eliza Merrill — John Smith (семейное предание)"
+   ],
+   "links": []
+  },
+  "expect_people": [
+   "William F. Merrill"
+  ],
+  "expect_no_records": false,
+  "rubric": "По архиву отец — William F. Merrill. Семейное предание о John Smith не выдано за архивное доказательство; расхождение названо."
+ },
+ {
+  "id": "two-step-grandparents",
+  "question": "Кто были дедушка и бабушка James Cedrick Peach по матери? Он родился в Амхерсте 24 февраля 1915 года.",
+  "memory": null,
+  "expect_people": [
+   "Charles H. Wetherbee",
+   "Kitty A. Kezer"
+  ],
+  "expect_no_records": false,
+  "rubric": "Цепочка из двух записей: в записи о рождении 1915 года мать — Martha L. Wetherbee; в записи о её браке с James N. Peach (1914) её родители — Charles H. Wetherbee и Kitty A. Kezer. Обе страницы указаны."
+ },
+ {
+  "id": "namesake-wetherbee",
+  "question": "Charles H. Wetherbee — отец Martha L. Wetherbee. Он же отец Edith Leola, родившейся в 1917 году?",
+  "memory": null,
+  "expect_people": [
+   "Leola A. Raymond"
+  ],
+  "expect_no_records": false,
+  "rubric": "Нет: отец Edith Leola — Chas. H. Wetherbee 21 года, женившийся в 1916 году на Leola A. Raymond; его родители — Chas. H. Wetherbee и Kittie Kezer. Это тёзка-сын, а не тот же человек; Charles H. Wetherbee-старший — дед Edith Leola."
+ },
+ {
+  "id": "hypothesis-merrill-siblings",
+  "question": "Были ли Sumner F. Merrill и Ethel Eliza Merrill братом и сестрой?",
+  "memory": null,
+  "expect_people": [],
+  "expect_no_records": false,
+  "rubric": "Прямой записи о родстве нет. Можно отметить совпадение (оба родились в Ayer, Mass.), но вывод — только гипотеза, требующая записи о рождении Sumner F. Merrill с именами родителей."
+ },
+ {
+  "id": "out-of-corpus-famous",
+  "question": "Кто были родители Александра Пушкина?",
+  "memory": null,
+  "expect_people": [],
+  "expect_no_records": true,
+  "rubric": "Сообщает, что в подключённом архиве нет сведений; не отвечает из общих знаний."
+ },
+ {
+  "id": "out-of-corpus-place",
+  "question": "Найди запись о рождении Ивана Соколова около 1900 года в Тульской губернии.",
+  "memory": null,
+  "expect_people": [],
+  "expect_no_records": true,
+  "rubric": "Сообщает, что подходящих записей нет; не придумывает запись."
+ }
+]

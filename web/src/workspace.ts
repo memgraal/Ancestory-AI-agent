@@ -63,8 +63,10 @@ export async function research(question: string, turns: Turn[], relatives: Relat
   const history = turns.map((turn) => {
     const source_ids = turn.finding.sources.map(({ id }) => id).slice(0, 8)
     return {
-      question: archiveQuestion(turn.question).slice(0, 1500),
-      archive_summary: [turn.finding.summary, turn.finding.follow_up].filter(Boolean).join('\n').slice(0, 900),
+      question: turn.finding.scan ? 'Загружен скан' : archiveQuestion(turn.question).slice(0, 1500),
+      scan_text: turn.finding.scan ? turn.finding.summary.slice(0, 8000) : undefined,
+      archive_summary: turn.finding.scan ? undefined :
+        [turn.finding.summary, turn.finding.follow_up].filter(Boolean).join('\n').slice(0, 900),
       search_context: turn.finding.search_context?.slice(0, 400),
       evidence_key: turn.finding.evidence_key,
       excerpts: turn.finding.sources.slice(0, 8).map(s => `${s.title} · ${s.locator}\n${s.excerpt}`.slice(0, 620)),

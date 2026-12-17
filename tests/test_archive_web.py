@@ -23,6 +23,11 @@ def page(page_id, text):
     )
 
 
+async def safe_screen(texts, **_kwargs):
+    from ancestory.security.guard import GuardVerdict
+    return GuardVerdict(verdict="safe", reason="", flagged=[])
+
+
 class ArchiveTest(unittest.IsolatedAsyncioTestCase):
     async def test_mcp_retrieves_variant_and_tracks_ids(self):
         pages = [
@@ -71,7 +76,8 @@ class ArchiveTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "archive.jsonl"
             path.write_text("\n".join(record.model_dump_json() for record in pages), encoding="utf-8")
-            with patch("ancestory.services.archive_research.Runner.run", side_effect=run):
+            with patch("ancestory.services.archive_research.Runner.run", side_effect=run), \
+                    patch("ancestory.services.archive_research.screen", side_effect=safe_screen):
                 settings = Settings(api_key="test-key", folder_id="test-folder")
                 finding = await research_archive(settings, path, "Никольское 1900")
         self.assertEqual(["archive_researcher", "archive_verifier"], calls)
