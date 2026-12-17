@@ -1,5 +1,6 @@
 openai
 openai-agents
+httpx>=0.27,<1
 pydantic>=2
 pydantic-settings>=2
 python-gedcom>=1.1,<2

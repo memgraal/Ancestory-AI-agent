@@ -15,12 +15,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
+from starlette.staticfiles import StaticFiles
 
-from ancestory.archive import Archive
 from ancestory.chat_history import HistoryTurn
 from ancestory.config import Settings
 from ancestory.internet_archive import EXAMPLE_QUERY
 from ancestory.memorial import record_id
+from ancestory.mcp.archive import configured_search
+from ancestory.services.family_search import FamilySearch, SOURCES, search_without_model
 from ancestory.services.archive_demo import FIRST_QUESTION, SAME, SECOND_QUESTION, research_demo
 from ancestory.services.archive_research import ArchiveToolFailure, archive_transport, research_archive
 
@@ -38,19 +40,25 @@ class ResearchRequest(BaseModel):
 def create_app(
     archive_path: Path | None = None, settings: Settings | None = None, *, internet_archive: bool = False,
     memorial_records: tuple[str, ...] = (),
+    public_search: bool = True,
+    frontend: Path | None = None,
 ) -> Starlette:
     if len(memorial_records) > 8:
         raise ValueError("Можно выбрать до восьми карточек")
     memorial_records = tuple(dict.fromkeys(record_id(value) for value in memorial_records))
+    if public_search and archive_path is None:
+        archive_path = Path(__file__).with_name("amherst.jsonl")
     if archive_path is not None:
         archive_path = archive_path.resolve()
-        Archive.load(archive_path)
-    archive_mode = archive_path is not None or internet_archive or bool(memorial_records)
+    selected = archive_path is not None or internet_archive or bool(memorial_records)
+    archive_mode = selected or public_search
+    sources = configured_search(archive_path, internet_archive, memorial_records).sources if selected else []
+    family = FamilySearch(sources, settings) if public_search else None
     active = asyncio.Semaphore(2)
 
     @asynccontextmanager
     async def lifespan(app: Starlette):
-        if not internet_archive and not memorial_records:
+        if settings is None or (not internet_archive and not memorial_records):
             yield
             return
         async with archive_transport(
@@ -61,14 +69,33 @@ def create_app(
 
     async def status(_request: Request) -> JSONResponse:
         if archive_mode:
+            suggestions = [EXAMPLE_QUERY] if internet_archive else []
+            if public_search:
+                suggestions.extend(["Мой дед Александр Гончаренко из Украины", "Ищу предков из Молдовы, фамилия Лунгу", SOURCES])
+                if archive_path and archive_path.name == "amherst.jsonl":
+                    suggestions.insert(2, "Кто родители Ethel Eliza Merrill в записи о браке?")
             return JSONResponse({
-                "mode": "archive", "seed": None, "suggestions": [EXAMPLE_QUERY] if internet_archive else [],
+                "mode": "archive", "seed": None, "suggestions": suggestions,
+                "public_search": public_search, "ai": settings is not None,
             })
         return JSONResponse({
             "mode": "demo",
             "seed": {"id": "demo-first", "question": FIRST_QUESTION, "finding": SAME.model_dump(mode="json")},
             "suggestions": [FIRST_QUESTION, SECOND_QUESTION],
         })
+
+    async def investigate(payload: ResearchRequest, request: Request):
+        if family:
+            result = await family.answer(payload.question, payload.history)
+            if result is not None:
+                return result
+        if settings is None or not selected:
+            return await search_without_model(payload.question, sources)
+        return await research_archive(
+            settings, archive_path, payload.question, internet_archive=internet_archive,
+            shared=getattr(request.app.state, "archive_transport", None),
+            memorial_records=memorial_records, history=payload.history,
+        )
 
     async def ask(request: Request) -> JSONResponse:
         origin = request.headers.get("origin")
@@ -92,23 +119,13 @@ def create_app(
         except ValidationError:
             return JSONResponse({"error": "Введите вопрос длиной до 1500 символов."}, status_code=422)
         try:
-            if archive_mode and settings is not None:
+            if archive_mode:
                 if active.locked():
                     return JSONResponse({"error": "Уже идут два исследования. Повторите чуть позже."}, status_code=429)
                 async with active:
-                    finding = await asyncio.wait_for(
-                        research_archive(
-                            settings, archive_path, question, internet_archive=internet_archive,
-                            shared=getattr(request.app.state, "archive_transport", None),
-                            memorial_records=memorial_records,
-                            history=payload.history,
-                        ),
-                        90,
-                    )
-            elif not archive_mode:
-                finding = research_demo(question)
+                    finding = await asyncio.wait_for(investigate(payload, request), 90)
             else:
-                return JSONResponse({"error": "Не заданы настройки Yandex AI Studio."}, status_code=503)
+                finding = research_demo(question)
         except AuthenticationError:
             logger.warning("research_error=yandex_authentication")
             return JSONResponse({"error": "Yandex AI Studio отклонил API-ключ. Проверьте срок действия ключа."},
@@ -134,11 +151,15 @@ def create_app(
         Route("/api/research", ask, methods=["POST"]),
     ])
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=_LOCAL_HOSTS)
+    if frontend and (frontend / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=frontend, html=True))
     return app
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Локальный API веб-интерфейса")
+    parser.add_argument("--demo", action="store_true", help="Только вымышленные учебные примеры")
+    parser.add_argument("--sources-only", action="store_true", help="Искать только в явно подключённых источниках")
     parser.add_argument("--archive", type=Path, help="Индекс архивных страниц в формате JSONL")
     parser.add_argument("--internet-archive", action="store_true", help="Искать также в открытом издании")
     parser.add_argument(
@@ -146,15 +167,24 @@ def main() -> None:
         help="Прочитать конкретную публичную карточку ОБД «Мемориал» (до восьми)",
     )
     args = parser.parse_args()
+    if args.demo and (args.archive or args.internet_archive or args.memorial_record or args.sources_only):
+        parser.error("--demo не совмещается с архивным поиском")
+    if args.sources_only and not (args.archive or args.internet_archive or args.memorial_record):
+        parser.error("--sources-only требует хотя бы один источник")
+    public_search = not args.demo and not args.sources_only
     try:
-        settings = Settings() if args.archive or args.internet_archive or args.memorial_record else None
-        app = create_app(args.archive, settings, internet_archive=args.internet_archive,
-                         memorial_records=tuple(args.memorial_record))
+        settings = Settings() if not args.demo else None
     except ValidationError:
-        parser.exit(2, "Для архивного режима заполните YANDEX_API_KEY и YANDEX_FOLDER_ID в .env.\n")
+        settings = None
+        logger.info("Поиск по указателям и страницам без Yandex AI Studio.")
+    try:
+        app = create_app(args.archive, settings, internet_archive=args.internet_archive,
+                         memorial_records=tuple(args.memorial_record), public_search=public_search,
+                         frontend=Path("web/dist"))
     except (OSError, ValueError):
         parser.exit(2, "Не удалось открыть JSONL с архивом. Проверьте путь и формат страниц.\n")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     uvicorn.run(app, host="127.0.0.1", port=8765, access_log=False)
 
 

@@ -116,7 +116,7 @@ class ArchiveTest(unittest.IsolatedAsyncioTestCase):
 
 class WebTest(unittest.TestCase):
     def setUp(self):
-        self.client = TestClient(create_app(), base_url="http://localhost")
+        self.client = TestClient(create_app(public_search=False), base_url="http://localhost")
 
     def test_demo_cases(self):
         status = self.client.get("/api/status").json()
@@ -150,7 +150,7 @@ class WebTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "archive.jsonl"
             path.write_text(page("1", "Текст источника").model_dump_json(), encoding="utf-8")
-            client = TestClient(create_app(path, Settings(api_key="test-key", folder_id="test-folder")),
+            client = TestClient(create_app(path, Settings(api_key="test-key", folder_id="test-folder"), public_search=False),
                                 base_url="http://localhost")
             with patch("ancestory.web.research_archive", side_effect=error):
                 result = client.post("/api/research", json={"question": FIRST_QUESTION})

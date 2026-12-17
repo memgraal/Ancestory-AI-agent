@@ -17,4 +17,5 @@ where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
+"ancestory" = ["moldova.txt", "amherst.jsonl", "titles.json"]
 "ancestory.agents" = ["rules/*.md"]

@@ -48,12 +48,12 @@
 .heading-context { display: flex; gap: 6px; align-items: center; margin-top: 13px; font-size: 13px; color: var(--mute); }
 .notebook-divider { display: flex; align-items: center; gap: 12px; color: var(--mute); margin: clamp(22px, 4vh, 38px) 0 21px; }
 .notebook-divider::after { content: ''; flex: 1; border-top: 1px solid var(--rule); }
-.turn { display: grid; gap: 20px; }
+.turn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .turn + .turn { margin-top: 28px; }
 .question { display: flex; justify-content: flex-end; align-items: flex-start; gap: 9px; min-width: 0; }
 .question-text { max-width: min(88%, 454px); padding: 10px 14px; background: #f2f3ee; border: 1px solid #e8e9e2; border-radius: 10px 3px 10px 10px; font-size: 13px; line-height: 1.65; }
 .question p, .answer-summary, .caution span {
-  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere; white-space: pre-line;
 }
 .user-mark, .assistant-mark { flex: 0 0 auto; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--rule); background: var(--panel); color: var(--accent); border-radius: 6px; }
 .user-mark { color: var(--mute); }
@@ -65,7 +65,23 @@
 .hypothesis { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: 10px; font-weight: 850; background: #f2f4ee; border: 1px solid #e5e9dd; padding: 3px 7px; border-radius: 5px; }
 .hypothesis > span { width: 5px; height: 5px; }
 .answer-card h2, .empty-chat h2 { margin: 8px 0 6px; font-size: 19px; line-height: 1.24; letter-spacing: -.035em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.answer-summary { font-size: 13px; line-height: 1.68; color: #40443c; }
+.answer-summary { font-size: 14px; line-height: 1.65; color: #40443c; margin-top: 9px; }
+.history-choice { display: flex; gap: 5px; align-items: center; padding: 5px; font-size: 11px; color: var(--mute); cursor: pointer; }
+.history-choice input { accent-color: var(--accent); }
+.checked-sources { margin: 10px 0; color: var(--mute); font-size: 11px; line-height: 1.6; }
+.guide-links { margin: 12px 0; border-top: 1px solid var(--rule); padding-top: 10px; }
+summary { cursor: pointer; color: var(--accent); font-weight: 750; font-size: 12px; padding-block: 4px; }
+.guide-links a { display: grid; gap: 3px; margin-top: 6px; padding: 8px; border-radius: 6px; background: var(--panel); text-decoration: none; color: var(--accent); font-size: 13px; }
+.guide-links a:hover strong { text-decoration: underline; }
+.guide-links span { font-size: 12px; line-height: 1.5; color: var(--mute); }
+.save-family { margin: 4px 0 8px; text-align: left; }
+.follow-up { padding: 12px 0 6px; font-size: 14px; line-height: 1.55; font-weight: 700; border-top: 1px solid var(--rule); }
+.reply-options { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
+.reply-options button { color: var(--accent); background: #f5f7f2; font-size: 12px; }
+.reported-tree { display: grid; justify-items: center; gap: 3px; color: var(--mute); font-size: 12px; }
+.reported-tree strong { padding: 7px; border: 1px dashed #aeb8a7; background: white; border-radius: 6px; color: var(--ink); }
+.reported-tree small { margin-top: 6px; }
+.note-list p { display: block; white-space: pre-wrap; }
 .record-comparison { border: 1px solid var(--rule); border-radius: 6px; padding: 9px 10px; margin-top: 10px; }
 .record-comparison h3 { font-size: 12px; font-weight: 850; }
 .record-comparison p, .record-comparison li {
@@ -135,7 +151,7 @@
 .family-legend span { display: inline-flex; gap: 4px; align-items: center; }
 .family-legend i { width: 13px; border-top: 1px dashed #61755b; }
 .source-count { border-radius: 4px; padding: 3px 5px; background: #f3f4ef; font-size: 10px; font-weight: 850; color: var(--mute); }
-.source-list { display: grid; gap: 5px; }
+.source-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
 .source-row { background: #fafaf7; border: 1px solid #edeee8; width: 100%; border-radius: 6px; display: flex; align-items: center; gap: 8px; padding: 8px; text-align: left; }
 .source-number { color: var(--mute); font-size: 10px; font-weight: 800; }
 .source-info { min-width: 0; flex: 1; }

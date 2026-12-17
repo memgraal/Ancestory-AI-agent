@@ -8,7 +8,7 @@ import { ErrorState, Modal, Skeleton } from './components/UI'
 import type { SelectedSource, Workspace, WorkspaceStatus } from './types'
 import { clearWorkspace, fetchStatus, loadWorkspace, research, saveWorkspace } from './workspace'
 
-type Overlay = { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'reset' }
+type Overlay = { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'reset' } | { kind: 'history' }
 
 export function App() {
   const [workspace, setWorkspace] = useState<Workspace>()
@@ -17,6 +17,7 @@ export function App() {
   const [writeError, setWriteError] = useState(false)
   const [pending, setPending] = useState<Record<string, Pending>>({})
   const [overlay, setOverlay] = useState<Overlay | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [selectedSource, setSelectedSource] = useState<SelectedSource | null>(null)
   const [mobilePanel, setMobilePanel] = useState<'nav' | 'evidence' | null>(null)
   const current = useRef<Workspace | undefined>(undefined)
@@ -45,7 +46,9 @@ export function App() {
     if (!current.current || !status) return false
     const next = change(current.current)
     try {
-      saveWorkspace(status.mode, next)
+      if (next.keepHistory || current.current.keepHistory || next.notes !== current.current.notes) {
+        saveWorkspace(status.mode, next)
+      }
       current.current = next
       setWorkspace(next)
       setWriteError(false)
@@ -68,7 +71,8 @@ export function App() {
         ...previous,
         dialogues: previous.dialogues.map((dialogue) => dialogue.id === id ? {
           ...dialogue,
-          title: dialogue.turns.length ? dialogue.title : question.slice(0, 95),
+          title: dialogue.turns.some((t) => t.finding.search_context) ? dialogue.title :
+            finding.search_context || (dialogue.turns.length ? dialogue.title : question.slice(0, 95)),
           turns: [...dialogue.turns, turn],
         } : dialogue),
       }))) throw new Error('Ответ получен, но не сохранён.')
@@ -147,8 +151,10 @@ export function App() {
   const task = pending[dialogue.id]
   const demo = status.mode === 'demo'
   const latest = dialogue.turns.at(-1)
+  const setDraft = (value: string) => setDrafts((previous) => ({ ...previous, [dialogue.id]: value }))
   return <div className="workspace">
     <Sidebar dialogues={workspace.dialogues} activeId={dialogue.id} expanded={mobilePanel === 'nav'}
+      keepHistory={Boolean(workspace.keepHistory)} onHistory={() => setOverlay({ kind: 'history' })}
       noteCount={workspace.notes.length} demo={demo} onNew={createDialogue} onNotes={() => setOverlay({ kind: 'notes' })}
       onSelect={(id) => {
         if (commit((previous) => ({ ...previous, activeId: id }))) {
@@ -166,7 +172,8 @@ export function App() {
           <FolderOpenIcon size={17} aria-hidden /><span className="breadcrumb-parent">Исследования</span>
           <span className="breadcrumb-slash" aria-hidden>/</span><strong className="truncate" title={dialogue.title}>{dialogue.title}</strong>
         </div>
-        <span className="demo-label"><span aria-hidden /> {demo ? 'Демо' : 'Архив'}</span>
+        <button className="text-button" onClick={() => setOverlay({ kind: 'notes' })}>Заметки</button>
+        <span className="demo-label"><span aria-hidden /> {demo ? 'Демо' : status.ai ? 'Архив + ИИ' : 'Архив'}</span>
         <button className="icon-button mobile-evidence-toggle" aria-label="Материалы дела" aria-controls="workspace-evidence"
           aria-expanded={mobilePanel === 'evidence'} onClick={() => setMobilePanel(mobilePanel === 'evidence' ? null : 'evidence')}>
           <SidebarSimpleIcon size={19} className="flip-icon" aria-hidden />
@@ -175,18 +182,37 @@ export function App() {
       {writeError && !overlay && <div className="write-error" role="alert">
         Браузер не сохранил изменения. Освободите место или разрешите локальное хранилище и повторите действие.
       </div>}
-      <Conversation key={dialogue.id} dialogue={dialogue} demo={demo} suggestions={status.suggestions}
+      <Conversation key={dialogue.id} dialogue={dialogue} demo={demo} status={status}
+        draft={drafts[dialogue.id] ?? ''} setDraft={setDraft}
         pending={task} onAsk={(question) => void ask(dialogue.id, question)}
         onRetry={() => task && void ask(dialogue.id, task.question)} selectedSource={selectedSource}
         onSource={toggleSource} onCloseSource={() => setSelectedSource(null)}
         onSave={(text) => setOverlay({ kind: 'save', text })} />
     </main>
-    <Evidence finding={latest?.finding} demo={demo} loading={task?.state === 'loading'}
+    <Evidence finding={latest?.finding} turns={dialogue.turns} demo={demo} loading={task?.state === 'loading'}
       failed={task?.state === 'error'} onRetry={() => task && void ask(dialogue.id, task.question)}
       expanded={mobilePanel === 'evidence'} onSource={(id) => latest && toggleSource(latest.id, id)}
       onAsk={focusQuestion} />
-    {overlay && <Modal title={overlay.kind === 'save' ? 'Сохранить заметку?' : 'Семейные заметки'} onClose={closeOverlay}>
-      {overlay.kind === 'notes' && <Notes notes={workspace.notes} onUpdate={(notes) => commit((previous) => ({ ...previous, notes }))} />}
+    {overlay && <Modal title={overlay.kind === 'save' ? 'Сохранить заметку?' : overlay.kind === 'history' ?
+        (workspace.keepHistory ? 'Отключить хранение чатов?' : 'Хранить чаты на устройстве?') : 'Семейные заметки'} onClose={closeOverlay}>
+      {overlay.kind === 'history' && <>
+        <p className="modal-copy">{workspace.keepHistory ?
+          'Сохранённые диалоги будут удалены из памяти браузера. До перезагрузки они останутся на экране. Заметки сохранятся.' :
+          'Текущие и новые вопросы, ответы и источники сохранятся в этом браузере после перезапуска. Это можно отключить в боковом меню.'}</p>
+        <div className="modal-actions">
+          <button className="button" onClick={closeOverlay}>Отмена</button>
+          <button className="button primary" onClick={() => {
+            if (commit((previous) => ({ ...previous, keepHistory: !previous.keepHistory }))) closeOverlay()
+          }}>{workspace.keepHistory ? 'Отключить и удалить' : 'Сохранять'}</button>
+        </div>
+      </>}
+      {overlay.kind === 'notes' && <Notes notes={workspace.notes} onUpdate={(notes) => commit((previous) => ({ ...previous, notes }))}
+        onUse={(text) => {
+          setDraft([drafts[dialogue.id], text].filter(Boolean).join('\n'))
+          closeOverlay()
+          setMobilePanel(null)
+          requestAnimationFrame(focusQuestion)
+        }} />}
       {writeError && <p className="modal-copy" role="alert">Изменения не сохранены. Проверьте доступ к локальному хранилищу и повторите.</p>}
       {overlay.kind === 'save' && <>
         <p className="modal-copy">Заметка будет доступна в других диалогах на этом устройстве. Статус связи не изменится.</p>

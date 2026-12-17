@@ -11,7 +11,7 @@ export async function fetchStatus(): Promise<WorkspaceStatus> {
 
 export function loadWorkspace(status: WorkspaceStatus): Workspace {
   const saved = localStorage.getItem(storageKey(status.mode))
-  if (!saved) return {
+  const initial: Workspace = {
     activeId: 'first',
     dialogues: [{
       id: 'first',
@@ -19,14 +19,16 @@ export function loadWorkspace(status: WorkspaceStatus): Workspace {
       context: status.seed ? 'Тульская губерния · 1895–1925' : undefined,
       turns: status.seed ? [status.seed] : [],
     }],
-    notes: [],
+    notes: [], keepHistory: false,
   }
+  if (!saved) return initial
   const workspace = JSON.parse(saved) as Workspace
+  if (workspace.keepHistory === false && Array.isArray(workspace.notes)) return { ...initial, notes: workspace.notes }
   if (!Array.isArray(workspace.dialogues) || !Array.isArray(workspace.notes)
     || !workspace.dialogues.some((dialogue) => dialogue.id === workspace.activeId)) {
     throw new Error('Invalid workspace')
   }
-  return { ...workspace, dialogues: workspace.dialogues.map((dialogue) => ({
+  return { ...workspace, keepHistory: true, dialogues: workspace.dialogues.map((dialogue) => ({
     ...dialogue,
     turns: dialogue.turns.map((turn) => {
       if (turn.id === status.seed?.id) return status.seed
@@ -40,7 +42,8 @@ export function loadWorkspace(status: WorkspaceStatus): Workspace {
 }
 
 export function saveWorkspace(mode: WorkspaceStatus['mode'], workspace: Workspace) {
-  localStorage.setItem(storageKey(mode), JSON.stringify(workspace))
+  const saved = workspace.keepHistory ? workspace : { notes: workspace.notes, keepHistory: false }
+  localStorage.setItem(storageKey(mode), JSON.stringify(saved))
 }
 
 export function clearWorkspace(mode: WorkspaceStatus['mode']) {

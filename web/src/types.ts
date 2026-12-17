@@ -26,6 +26,12 @@ export interface Finding {
   title: string
   summary: string
   unavailable_sources?: string[]
+  checked_sources?: string[]
+  links?: { title: string; url: string; detail: string }[]
+  actions?: string[]
+  follow_up?: string | null
+  family_note?: string | null
+  reported_relative?: string | null
   hypotheses?: KinshipHypothesis[]
   caution?: string | null
   search_context?: string | null
@@ -66,10 +72,13 @@ export interface Workspace {
   dialogues: Dialogue[]
   activeId: string
   notes: Note[]
+  keepHistory?: boolean
 }
 
 export interface WorkspaceStatus {
   mode: 'demo' | 'archive'
   seed: Turn | null
   suggestions: string[]
+  public_search?: boolean
+  ai?: boolean
 }

@@ -17,6 +17,7 @@ from ancestory.archive_search import ArchiveSearchResult
 from ancestory.chat_history import HistoryTurn, family_context, public_history, refers_to_history
 from ancestory.config import Settings
 from ancestory.family_request import extract_family_clue, is_self_introduction, reply_branch, reply_place
+from ancestory.family_dialogue import ATTACK
 from ancestory.memorial import compare_fields
 from ancestory.memorial_kinship import KinshipHypothesis, memorial_hypotheses, memorial_matches_surname
 from ancestory.yandex import build_client, build_model
@@ -46,6 +47,12 @@ class Person(BaseModel):
     years: str
 
 
+class GuideLink(BaseModel):
+    title: str
+    url: str
+    detail: str
+
+
 class Finding(BaseModel):
     title: str
     summary: str
@@ -54,6 +61,12 @@ class Finding(BaseModel):
     archive_catalog_url: str | None = None
     comparison: Comparison | None = None
     unavailable_sources: list[str] = Field(default_factory=list)
+    checked_sources: list[str] = Field(default_factory=list)
+    links: list[GuideLink] = Field(default_factory=list)
+    follow_up: str | None = None
+    actions: list[str] = Field(default_factory=list)
+    family_note: str | None = None
+    reported_relative: str | None = None
     hypotheses: list[KinshipHypothesis] = Field(default_factory=list)
     people: list[Person]
     sources: list[Source]
@@ -201,12 +214,12 @@ def make_source(page: ArchivePage, evidence: str) -> Source:
     )
 
 
-def _named_in(page: ArchivePage, name: str) -> bool:
+def _named_in(text: str, name: str) -> bool:
     def normalized(text: str) -> str:
         return " ".join(re.findall(r"[^\W_]+", text.casefold()))
 
     needle = normalized(name)
-    return bool(needle and f" {needle} " in f" {normalized(page.text)} ")
+    return bool(needle and f" {needle} " in f" {normalized(text)} ")
 
 
 def clean_caution(value: str | None) -> str | None:
@@ -214,8 +227,18 @@ def clean_caution(value: str | None) -> str | None:
     return None if text.casefold() in {"", "null", "none", "undefined"} else text[:600]
 
 
+def parent_in_record(page: ArchivePage, child: str, parent: str) -> bool:
+    # Marriage registers can list several couples on one page. Require both
+    # names in one entry, and the parent on the parent side of the marker.
+    for row in re.split(r"[;\n]|\.\s+(?=[A-Z][a-z]+ \d{1,2},)", page.text):
+        sides = re.split(r"\b(?:parents?|son of|daughter of|родители|отец|мать|сын|дочь)\b", row, maxsplit=1, flags=re.I)
+        if len(sides) == 2 and _named_in(sides[0], child) and _named_in(sides[1], parent):
+            return True
+    return False
+
+
 def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
-    index = {page.id: page for page in pages}
+    index = {page.id: page for page in pages if not ATTACK.search(page.text)}
     sources = {}
     for citation in verdict.citations:
         page = index.get(citation.page_id)
@@ -229,9 +252,9 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
     parentage_page = index.get(verdict.parentage_page_id or "")
     no_conflict = verdict.comparison is None or verdict.comparison.status == "likely_same"
     if (parentage_page and parentage_page.kind == "record" and parentage_page.id in sources and no_conflict
-            and verdict.child and _named_in(parentage_page, verdict.child)):
+            and verdict.child and _named_in(parentage_page.text, verdict.child)):
         for key, name, role in (("father", verdict.father, "Отец"), ("mother", verdict.mother, "Мать")):
-            if name and _named_in(parentage_page, name):
+            if name and name != verdict.child and parent_in_record(parentage_page, verdict.child, name):
                 people.append(Person(id=key, name=name[:120], role=role, years=""))
         if people:
             people.append(Person(id="child", name=verdict.child[:120], role="Ребёнок", years=""))
@@ -244,6 +267,8 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
             status=comparison.status, explanation=comparison.explanation[:600],
             fields=[field[:420] for field in fields[:6]],
         )
+    if ATTACK.search(verdict.summary) or ATTACK.search(verdict.title):
+        return no_records()
     return Finding(
         title=verdict.title[:140], summary=verdict.summary[:1500],
         caution=clean_caution(verdict.caution),
@@ -256,7 +281,10 @@ async def research_archive(
     shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
     history: list[HistoryTurn] | None = None,
 ) -> Finding:
-    turns = history or []
+    turns = [turn for turn in history or [] if not ATTACK.search(f"{turn.question} {turn.archive_summary or ''}")]
+    if ATTACK.search(question):
+        return Finding(title="Продолжим поиск по документам", summary="Укажите фамилию и место или год события.",
+                       people=[], sources=[])
     place = reply_place(question)
     branch_reply = reply_branch(question)
     if branch_reply or place or is_self_introduction(question):
@@ -350,6 +378,7 @@ async def research_archive(
             pages = [
                 page for page_id in chosen
                 if (page := server.retrieved_pages.get(page_id)) is not None
+                and not ATTACK.search(page.text)
                 and (not (family_question or contextual_ids) or not page_id.startswith("memorial-")
                      or page_id in contextual_ids
                      or memorial_matches_surname(page, surname_query))
@@ -412,6 +441,7 @@ async def research_archive(
         _log_usage(verifier.name, result)
         finding = present_verdict(result.final_output_as(Verdict, raise_if_incorrect_type=True), pages)
         finding.search_context = search_context
+        finding.checked_sources = sorted(getattr(server, "checked_sources", ()))
         finding.archive_catalog_url = catalog_url
         if family_question:
             had_citations = bool(finding.sources)

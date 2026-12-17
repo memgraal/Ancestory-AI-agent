@@ -85,7 +85,7 @@ class FamilyRequestTest(unittest.TestCase):
         self.assertNotIn("норвег", public)
 
     def test_selected_cards_are_searched_even_without_an_estonian_archive(self):
-        app = create_app(settings=Settings(api_key="test-key", folder_id="test-folder"), memorial_records=("17",))
+        app = create_app(settings=Settings(api_key="test-key", folder_id="test-folder"), memorial_records=("17",), public_search=False)
         client = TestClient(app, base_url="http://localhost")
         archive = archive_session(card("17", "Кузнецов", "Семён", "Примерное"))
         with (patch("ancestory.services.archive_research.ArchiveSession", return_value=archive),
@@ -105,7 +105,7 @@ class FamilyRequestTest(unittest.TestCase):
         self.assertEqual([], result["hypotheses"])
 
     def test_grandfathers_place_refines_previous_branch_via_api(self):
-        app = create_app(settings=Settings(api_key="test-key", folder_id="test-folder"), memorial_records=("17",))
+        app = create_app(settings=Settings(api_key="test-key", folder_id="test-folder"), memorial_records=("17",), public_search=False)
         client = TestClient(app, base_url="http://localhost")
         for question in ("дед из иван города", "Дедушка родился в Ивангороде.", "мой дед из города Ивангорода"):
             self.assertEqual("Ивангород", reply_place(question))
@@ -187,7 +187,7 @@ class FamilyResearchTest(unittest.IsolatedAsyncioTestCase):
                 context_wrapper=SimpleNamespace(usage=SimpleNamespace(input_tokens=0, output_tokens=0)),
             )
 
-        app = create_app(settings=self.settings, memorial_records=("17", "18"))
+        app = create_app(settings=self.settings, memorial_records=("17", "18"), public_search=False)
         client = TestClient(app, base_url="http://localhost")
         with (patch("ancestory.services.archive_research.ArchiveSession", return_value=archive),
               patch("ancestory.services.archive_research.Runner.run", side_effect=run)):

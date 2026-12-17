@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { BookmarkSimpleIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react'
 import type { Note } from '../types'
 
-export function Notes({ notes, onUpdate }: { notes: Note[]; onUpdate: (notes: Note[]) => boolean }) {
+export function Notes({ notes, onUpdate, onUse }: {
+  notes: Note[]; onUpdate: (notes: Note[]) => boolean; onUse: (text: string) => void
+}) {
   const [edit, setEdit] = useState<Note | null>(null)
   const [removeId, setRemoveId] = useState<string | null>(null)
   return <div className="notes">
-    {notes.length ? <p className="modal-copy">Заметки доступны во всех диалогах на этом устройстве.</p>
+    {notes.length ? <p className="modal-copy">Заметки хранятся в этом браузере. Вставьте нужную в чат и проверьте текст перед отправкой.</p>
       : <div className="empty-panel">
         <BookmarkSimpleIcon size={22} aria-hidden />
         <p>Заметок пока нет. Их можно добавить здесь или сохранить гипотезу из ответа.</p>
@@ -30,6 +32,7 @@ export function Notes({ notes, onUpdate }: { notes: Note[]; onUpdate: (notes: No
           if (onUpdate(notes.filter(({ id }) => id !== note.id))) setRemoveId(null)
         }}>Удалить</button>
       </div> : <div className="note-controls">
+        <button className="text-button" onClick={() => onUse(note.text)}>Вставить в чат</button>
         <button className="icon-button" aria-label="Редактировать заметку" onClick={() => {
           setRemoveId(null)
           setEdit(note)

@@ -10,6 +10,8 @@ interface Props {
   onNew: () => void
   onSelect: (id: string) => void
   onNotes: () => void
+  keepHistory: boolean
+  onHistory: () => void
 }
 
 export function Brand() {
@@ -19,7 +21,7 @@ export function Brand() {
   </div>
 }
 
-export function Sidebar({ dialogues, activeId, expanded, noteCount, demo, onNew, onSelect, onNotes }: Props) {
+export function Sidebar({ dialogues, activeId, expanded, noteCount, demo, onNew, onSelect, onNotes, keepHistory, onHistory }: Props) {
   return <aside className={`sidebar${expanded ? ' expanded' : ''}`} id="workspace-nav">
     <Brand />
     <button className="button new-chat" onClick={onNew}>
@@ -42,7 +44,11 @@ export function Sidebar({ dialogues, activeId, expanded, noteCount, demo, onNew,
         <BookmarkSimpleIcon size={18} aria-hidden /> Семейные заметки
         {noteCount > 0 && <span className="note-count">{noteCount}</span>}
       </button>
-      <div className="workspace-status"><span aria-hidden /> {demo ? 'Учебное пространство' : 'Локальный архив'}</div>
+      <label className="history-choice">
+        <input type="checkbox" checked={keepHistory} onChange={onHistory} /> Хранить чаты на устройстве
+      </label>
+      <div className="workspace-status"><span aria-hidden /> {demo ? 'Учебное пространство' :
+        keepHistory ? 'Диалоги сохранены в браузере' : 'Чаты до перезагрузки'}</div>
     </footer>
   </aside>
 }

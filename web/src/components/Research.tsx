@@ -2,8 +2,8 @@ import {
   ArrowDownIcon, ArrowUpIcon, BookmarkSimpleIcon, BookOpenTextIcon, GitForkIcon,
   InfoIcon, MapPinIcon, UserIcon,
 } from '@phosphor-icons/react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { Dialogue, Finding, SelectedSource, Turn } from '../types'
+import { useEffect, useRef, type FormEvent } from 'react'
+import type { Dialogue, Finding, SelectedSource, Turn, WorkspaceStatus } from '../types'
 import { optionalText } from '../text'
 import { HypothesisDetails, InlineSource } from './FindingDetails'
 import { ErrorState, Skeleton } from './UI'
@@ -22,7 +22,8 @@ export function ResearchHeading({ dialogue }: { dialogue: Dialogue }) {
 export function AnswerSkeleton() {
   return <div className="answer answer-skeleton" role="status" aria-label="Загрузка ответа">
     <div className="answer-label"><Skeleton className="square" /><Skeleton className="short" /></div>
-    <div className="answer-card"><Skeleton className="medium" /><Skeleton /><Skeleton /><Skeleton className="medium" /></div>
+    <div className="answer-card"><p className="answer-summary">Проверяю источники и варианты написания…</p>
+      <Skeleton className="medium" /><Skeleton /><Skeleton className="medium" /></div>
   </div>
 }
 
@@ -47,9 +48,10 @@ function RecordComparison({ comparison }: { comparison: NonNullable<Finding['com
   </section>
 }
 
-function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave }: {
+function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onAsk }: {
   turn: Turn; demo: boolean; sourceId?: string; onSource: (id: string) => void
   onCloseSource: () => void; onSave: (text: string) => void
+  onAsk?: (text: string) => void
 }) {
   const { finding } = turn
   const caution = optionalText(finding.caution)
@@ -57,7 +59,7 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave }: {
   return <article className="answer">
     <div className="answer-label">
       <span className="assistant-mark"><GitForkIcon size={16} weight="bold" aria-hidden /></span>
-      <strong>Ancestory</strong><span className="answer-divider" /><span>Разбор записей</span>
+      <strong>Ancestory</strong>
     </div>
     <div className="answer-card">
       {(finding.people.length > 0 || Boolean(finding.hypotheses?.length)) &&
@@ -88,15 +90,34 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave }: {
         </button>
       </footer>}
       {activeSource && <InlineSource source={activeSource} demo={demo} onClose={onCloseSource} />}
+      {!!finding.checked_sources?.length && <p className="checked-sources">
+        Проверено: {finding.checked_sources.join(' · ')}
+      </p>}
+      {!!finding.links?.length && <details className="guide-links" open={!finding.sources.length}>
+        <summary>Где проверить вручную · {finding.links.length}</summary>
+        {finding.links.map((link) => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">
+          <strong>{link.title} ↗</strong><span>{link.detail}</span>
+        </a>)}
+      </details>}
+      {finding.family_note && <button className="text-button save-family" onClick={() => onSave(finding.family_note!)}>
+        <BookmarkSimpleIcon size={16} aria-hidden /> Сохранить сведения для других чатов</button>}
+      {finding.follow_up && <p className="follow-up">{finding.follow_up}</p>}
+      {onAsk && !!finding.actions?.length && <div className="reply-options">{finding.actions.map((action) =>
+        <button key={action} className="button" onClick={() => onAsk(action)}>{action}</button>)}</div>}
     </div>
   </article>
 }
 
 export interface Pending { question: string; state: 'loading' | 'error'; message?: string }
 
-export function Conversation({ dialogue, demo, suggestions, pending, selectedSource,
-  onAsk, onRetry, onSource, onCloseSource, onSave }: {
-  demo: boolean; suggestions: string[]
+interface DraftProps {
+  draft: string
+  setDraft: (text: string) => void
+}
+
+export function Conversation({ dialogue, demo, status, pending, selectedSource,
+  onAsk, onRetry, onSource, onCloseSource, onSave, draft, setDraft }: DraftProps & {
+  demo: boolean; status: WorkspaceStatus
   dialogue: Dialogue; pending?: Pending; selectedSource: SelectedSource | null
   onAsk: (question: string) => void; onRetry: () => void
   onSource: (turnId: string, sourceId: string) => void; onCloseSource: () => void; onSave: (text: string) => void
@@ -106,7 +127,10 @@ export function Conversation({ dialogue, demo, suggestions, pending, selectedSou
   useEffect(() => {
     if (pending?.state === 'loading') userSubmitted.current = true
     if (!userSubmitted.current || !listRef.current) return
-    listRef.current.scrollTop = listRef.current.scrollHeight
+    const list = listRef.current
+    const answer = list.querySelector('.turn:last-child .answer')
+    if (answer) list.scrollTop += answer.getBoundingClientRect().top - list.getBoundingClientRect().top - 12
+    else list.scrollTop = list.scrollHeight
   }, [pending, dialogue.turns.length])
 
   return <div className="conversation">
@@ -117,14 +141,16 @@ export function Conversation({ dialogue, demo, suggestions, pending, selectedSou
         <div className="turns" aria-live="polite">
           {!dialogue.turns.length && !pending && <div className="empty-chat">
             <BookOpenTextIcon size={24} aria-hidden />
-            <h2>С чего начнём?</h2>
-            <p>Укажите, кого ищете и что уже знаете{demo ? ', или откройте учебный пример.' : '.'}</p>
-            <div className="suggestions">{suggestions.map((question) =>
+            <h2>Что вы знаете о своей семье?</h2>
+            <p>{status.public_search ? 'Расскажите своими словами. Хватит фамилии и места, даже если вы не уверены в написании.' :
+              'Укажите, кого ищете и что уже знаете.'}</p>
+            <div className="suggestions">{status.suggestions.map((question) =>
               <button className="button" key={question} onClick={() => onAsk(question)}>{question}</button>)}</div>
           </div>}
           {dialogue.turns.map((turn) => <div className="turn" key={turn.id}>
             <Question text={turn.question} />
-            <Answer turn={turn} demo={demo} sourceId={selectedSource?.turnId === turn.id ? selectedSource.sourceId : undefined}
+             <Answer turn={turn} demo={demo} sourceId={selectedSource?.turnId === turn.id ? selectedSource.sourceId : undefined}
+              onAsk={!pending && turn === dialogue.turns.at(-1) ? onAsk : undefined}
               onSource={(id) => onSource(turn.id, id)} onCloseSource={onCloseSource} onSave={onSave} />
           </div>)}
           {pending && <div className="turn">
@@ -135,18 +161,17 @@ export function Conversation({ dialogue, demo, suggestions, pending, selectedSou
         </div>
       </div>
     </div>
-    <Composer demo={demo} busy={pending?.state === 'loading'} onSubmit={onAsk}
+    <Composer status={status} draft={draft} setDraft={setDraft} busy={pending?.state === 'loading'} onSubmit={onAsk}
       onLatest={() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'instant' })} />
   </div>
 }
 
-function Composer({ demo, busy, onSubmit, onLatest }: {
-  demo: boolean; busy: boolean; onSubmit: (question: string) => void; onLatest: () => void
+function Composer({ status, busy, onSubmit, onLatest, draft, setDraft }: DraftProps & {
+  status: WorkspaceStatus; busy: boolean; onSubmit: (question: string) => void; onLatest: () => void
 }) {
-  const [draft, setDraft] = useState('')
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (busy || !draft.trim()) return
+    if (busy || !draft.trim() || draft.length > 1500) return
     onSubmit(draft.trim())
     setDraft('')
   }
@@ -154,16 +179,24 @@ function Composer({ demo, busy, onSubmit, onLatest }: {
     <form className="composer" onSubmit={submit}>
       <label className="sr-only" htmlFor="question">Вопрос об архиве</label>
       <textarea id="question" rows={2} placeholder="Задайте вопрос о вашей семье…" value={draft} maxLength={1500}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            event.currentTarget.form?.requestSubmit()
+          }
+        }}
         onChange={(event) => setDraft(event.target.value)} />
       <div className="composer-actions">
         <button className="icon-button" aria-label="К последнему сообщению" title="К последнему сообщению"
           type="button" onClick={onLatest}><ArrowDownIcon size={17} aria-hidden /></button>
-        <button className="icon-button send-button" aria-label="Отправить вопрос" disabled={busy || !draft.trim()}>
+        <button className="icon-button send-button" aria-label="Отправить вопрос" disabled={busy || !draft.trim() || draft.length > 1500}>
           <ArrowUpIcon size={18} weight="bold" aria-hidden />
         </button>
       </div>
     </form>
-    <p className="composer-caption">{demo ? 'Учебные записи не подтверждают реальное родство.' :
-      'Вопрос и архивные фрагменты обрабатываются Yandex AI Studio. Не вводите данные живых людей.'}</p>
+    <p className="composer-caption">{draft.length > 1500 ? 'Сократите вопрос до 1500 символов.' :
+      status.mode === 'demo' ? 'Учебные записи не подтверждают реальное родство.' :
+        `${status.public_search ? 'Фамилия и имя для поиска передаются в «Открытый список», в том числе в русскоязычный раздел. ' : ''}
+        ${status.ai ? 'При сверке с ИИ запрос и фрагменты обрабатывает Yandex AI Studio.' : 'Поиск без ИИ.'}`}</p>
   </footer>
 }
