@@ -87,8 +87,15 @@ class Candidates(BaseModel):
 
 def parse_candidates(output: str) -> Candidates:
     text = output.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.DOTALL | re.IGNORECASE)
-    return Candidates.model_validate_json(fenced[1] if fenced else text)
+    try:
+        return Candidates.model_validate_json(text)
+    except ValueError:
+        pass
+    # Cheap models wrap the JSON in a code fence or add a sentence around it: take the JSON object itself.
+    found = re.search(r"\{.*?\}", text, flags=re.DOTALL)
+    if found is None:
+        raise ValueError("Researcher returned no page list")
+    return Candidates.model_validate_json(found[0])
 
 
 class CitationAssessment(BaseModel):

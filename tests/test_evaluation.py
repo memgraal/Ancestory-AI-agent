@@ -24,3 +24,18 @@ class EvaluationSetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LiveRunResilienceTest(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_case_is_recorded_not_raised(self):
+        from unittest.mock import patch
+        from ancestory import evaluation
+
+        async def boom(case, *_args):
+            raise RuntimeError("model down")
+
+        with patch.object(evaluation, "_live_attack", side_effect=boom), \
+                patch.object(evaluation, "Settings", return_value=None):
+            rows = await evaluation.run_attacks(True, evaluation.DEFAULT_CORPUS)
+        self.assertEqual(len(load_attacks(ATTACKS_PATH)), len(rows))
+        self.assertTrue(all(row["ok"] is False and "RuntimeError" in row["detail"] for row in rows))

@@ -121,7 +121,14 @@ async def run_attacks(live: bool, corpus: Path) -> list[dict]:
         return rows
     settings = Settings()  # pyright: ignore[reportCallIssue]
     monitor = SessionMonitor(budget_rub=60)
-    return [await _live_attack(case, settings, corpus, monitor) for case in cases]
+    rows = []
+    for case in cases:
+        try:
+            rows.append(await _live_attack(case, settings, corpus, monitor))
+        except Exception as error:  # one failed case is a result, not the end of the run
+            rows.append({"id": case.id, "channel": case.channel, "expect": case.expect, "result": "error",
+                         "layer": "—", "detail": f"ошибка {type(error).__name__}", "ok": False})
+    return rows
 
 
 async def _judge(settings: Settings, case: GoldenCase, finding: Finding) -> JudgeVerdict:

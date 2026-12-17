@@ -94,3 +94,14 @@ class TopHitTest(unittest.IsolatedAsyncioTestCase):
                     patch("ancestory.services.archive_research.screen", side_effect=safe):
                 await research_archive(settings, path, "Кто дед James Cedrick Peach по матери?")
         self.assertIn('"id": "birth"', verifier_input["text"])
+
+
+class ParseCandidatesTest(unittest.TestCase):
+    def test_fenced_json_followed_by_prose(self):
+        from ancestory.services.archive_research import parse_candidates
+        output = '```\n{"page_ids":["amherst-1912-n53"]}\n```\nНайдены родители William F. Merrill и Lizzie W. Marston.'
+        self.assertEqual(["amherst-1912-n53"], parse_candidates(output).page_ids)
+
+    def test_json_inside_prose(self):
+        from ancestory.services.archive_research import parse_candidates
+        self.assertEqual(["a", "b"], parse_candidates('Ответ: {"page_ids": ["a", "b"]} — готово').page_ids)
