@@ -149,6 +149,8 @@ class ArchiveSession(MCPServer):
             path, internet_archive=internet_archive, memorial_records=memorial_records,
         )
         self.retrieved_pages: dict[str, ArchivePage] = {}
+        # Best two hits of every search: passed on even if the researcher forgets them.
+        self.top_hits: list[str] = []
         self.unavailable_sources: set[str] = set()
         self.checked_sources: set[str] = set()
         self.blocked_ids: set[str] = set()
@@ -194,6 +196,7 @@ class ArchiveSession(MCPServer):
         self.blocked_ids.update(report.blocked)
         for page in report.pages:
             self.retrieved_pages.setdefault(page.id, page)
+        self.top_hits.extend(page.id for page in report.pages[:2])
         return result
 
 
@@ -376,6 +379,8 @@ async def _research(
                     "Если спрашивают о расхождении, передай проверяющему обе карточки, даже если дата "
                     "или место не совпадает. "
                     "Для вопроса о семье или родственниках ищи по фамилии или селу с limit=8. "
+                    "Если ответ требует цепочки (родители матери, дед, девичья фамилия), найди запись о человеке "
+                    "из вопроса, затем вызови search_archive ещё раз по имени найденного родителя и верни обе страницы. "
                     "Без фамилии или места не подставляй другую семью из каталога. "
                     'Формат финального ответа: только JSON вида {"page_ids":["id1","id2"]}. '
                     'Не придумывай идентификаторы; если ничего нет, верни {"page_ids":[]}.'
@@ -391,6 +396,10 @@ async def _research(
                                           max_turns=5, run_config=_RUN_CONFIG, hooks=hooks)
                 candidates = parse_candidates(result.final_output_as(str, raise_if_incorrect_type=True))
                 chosen = dict.fromkeys([*sorted(contextual_ids), *candidates.page_ids[:8]])
+                for page_id in server.top_hits:
+                    if len(chosen) >= 8:
+                        break
+                    chosen.setdefault(page_id)
                 if family_clue and memorial_records:
                     for page_id in server.retrieved_pages:
                         if page_id.startswith("memorial-"):
@@ -460,6 +469,11 @@ async def _research(
                 "вывода по-русски, а не заголовок документа. Если есть только совпадающие имена "
                 "в разных строках, parentage_page_id=null. "
                 "Не выдумывай имена родителей. "
+                "Для цепочки через несколько записей (дед, бабушка, родители матери) иди по шагам: "
+                "в записи о человеке найди нужного родителя (по матери — мать, maiden name of mother; "
+                "по отцу — отец), затем найди этого родителя как жениха, невесту или ребёнка в другой записи "
+                "и возьми его родителей. В summary назови оба шага и обе страницы; father и mother тогда "
+                "заполни для родителя из второй записи, child — этим родителем. "
                 "Если заполнены child, father или mother, в matches перечисли сведения, которые совпали с вопросом "
                 "и другими страницами (имя, место, даты, супруг), а в conflicts — расхождения; иначе оставь их пустыми. "
                 "confirmed_by_user — сведения, подтверждённые пользователем: это контекст, а не архивное "

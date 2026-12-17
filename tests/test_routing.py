@@ -59,3 +59,38 @@ class RoutingTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TopHitTest(unittest.IsolatedAsyncioTestCase):
+    async def test_top_search_hit_reaches_verifier(self):
+        from ancestory.services.archive_research import Candidates, Verdict, research_archive
+
+        settings = Settings(api_key="k", folder_id="f")
+        verifier_input = {}
+
+        async def run(agent, inputs, **_kwargs):
+            if agent.name == "archive_researcher":
+                await agent.mcp_servers[0].call_tool("search_archive", {"query": "Peach"})
+                # The cheap model keeps only the second hit and forgets the best one.
+                output = Candidates(page_ids=["marriage"]).model_dump_json()
+            else:
+                verifier_input["text"] = inputs
+                output = Verdict(title="Вывод", summary="Сводка", caution=None, comparison=None,
+                                 citations=[{"page_id": "marriage", "evidence": "x"}], parentage_page_id=None,
+                                 child=None, father=None, mother=None)
+            return SimpleNamespace(final_output_as=lambda *a, **k: output, context_wrapper=SimpleNamespace(usage=None))
+
+        async def safe(texts, **_kwargs):
+            from ancestory.security.guard import GuardVerdict
+            return GuardVerdict(verdict="safe", reason="", flagged=[])
+
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "archive.jsonl"
+            path.write_text("\n".join(page.model_dump_json() for page in (
+                ArchivePage(id="birth", document="d", title="t", locator="l", text="Feb. 24 James Cedrick Peach Peach"),
+                ArchivePage(id="marriage", document="d", title="t", locator="l", text="James N. Peach married"),
+            )), encoding="utf-8")
+            with patch("ancestory.services.archive_research.Runner.run", side_effect=run), \
+                    patch("ancestory.services.archive_research.screen", side_effect=safe):
+                await research_archive(settings, path, "Кто дед James Cedrick Peach по матери?")
+        self.assertIn('"id": "birth"', verifier_input["text"])

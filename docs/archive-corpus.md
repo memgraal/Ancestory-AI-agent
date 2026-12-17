@@ -1,18 +1,39 @@
 # Архив для поиска
 
-## Готовая подборка: Амхерст, Нью-Гэмпшир, 1911–1921
+## Готовая подборка: Амхерст, Нью-Гэмпшир, 1885–1923
 
-Подборка состоит из **10 годовых отчётов города и 51 страницы**. В неё входят списки должностных лиц, школьные списки, отчёты библиотеки и кладбищенских фондов, а также таблица браков. Это не сплошной реестр рождений и браков: большинство страниц подходят для поиска кандидатов и исторического контекста, а не для доказательства прямого родства. Оригиналы оцифрованы при участии University of New Hampshire Library и New Hampshire State Library и опубликованы в Internet Archive. Точные выпуски и номера сканов перечислены в [`scripts/build_amherst_corpus.py`](../scripts/build_amherst_corpus.py). Все страницы имеют прямые ссылки.
+Подборка состоит из **15 годовых отчётов города и 102 страниц**. В неё входят записи городского клерка о рождениях, браках и смертях за 1884, 1888, 1901, 1910, 1911 и 1914–1917 годы, списки должностных лиц и налогоплательщиков, школьные списки, отчёты библиотеки и кладбищенских фондов. Оригиналы оцифрованы при участии University of New Hampshire Library и New Hampshire State Library и опубликованы в Internet Archive как public domain. Точные выпуски и номера сканов перечислены в [`scripts/build_amherst_corpus.py`](../scripts/build_amherst_corpus.py). Все страницы имеют прямые ссылки на скан.
 
 Из корня проекта в активном окружении:
 
 ```sh
 python scripts/build_amherst_corpus.py
 python -m ancestory.archive archive-data/amherst.jsonl --check-minimum
-python -m ancestory.archive archive-data/amherst.jsonl --query "Ethel Eliza Merrill"
+python -m ancestory.archive archive-data/amherst.jsonl --query "Wetherbee"
 ```
 
-Скрипт скачивает OCR десяти конкретных выпусков, выбирает страницы по фиксированным номерам сканов и сохраняет локальный JSONL. Подготовка и простой поиск не требуют ключа. OCR может ошибаться; таблицы с плохим распознаванием не включены, а для строки проверочного сценария используется сверенная по скану расшифровка.
+Скрипт скачивает OCR конкретных выпусков, выбирает страницы по фиксированным номерам сканов и сохраняет локальный JSONL. Подготовка и простой поиск не требуют ключа.
+
+**Откуда текст страницы** — видно в поле `locator`:
+
+| Пометка | Источник | Страниц |
+|---|---|---|
+| `OCR` | распознанный текст Internet Archive; возможны опечатки | 81 |
+| `checked transcription` | ручная расшифровка, сверенная со сканом ([`scripts/amherst-pages.json`](../scripts/amherst-pages.json)) | 2 |
+| `machine transcription, key rows checked` | расшифровка VLM, строки сценариев сверены со сканом | 3 |
+| `machine transcription, unchecked` | расшифровка VLM без сверки | 16 |
+
+Таблицы рождений, браков и смертей 1901–1917 годов напечатаны поперёк страницы, и OCR Internet Archive их не читает. Они расшифрованы моделью Qwen 3.6 скриптом [`scripts/transcribe_vital_scans.py`](../scripts/transcribe_vital_scans.py) (20 страниц, ≈ 15,6 ₽); результат лежит в [`scripts/amherst-vital-draft.json`](../scripts/amherst-vital-draft.json) и собирается в корпус без повторных вызовов. При сверке выяснилось, что модель иногда теряет столбец родителей невесты (страница 1917 n55), поэтому эта страница расшифрована вручную, а остальные строки без сверки помечены как непроверенные.
+
+### Сценарии по корпусу
+
+| Тип | Вопрос | Ожидаемый ответ | Страницы |
+|---|---|---|---|
+| Прямая связь | Родители Ethel Eliza Merrill в записи о браке с Paul K. Morrison | William F. Merrill и Lizzie W. Marston | 1912 n53 |
+| Цепочка из двух записей | Дед и бабушка James Cedrick Peach (р. 24.02.1915) по матери | мать — Martha L. Wetherbee; её родители — Charles H. Wetherbee и Kitty A. Kezer | 1916 n57 → 1915 n58 |
+| Тёзки | Тот же ли Charles H. Wetherbee — отец Martha (1914) и отец Edith Leola (1917)? | нет: отец Edith Leola — Chas. H. Wetherbee 21 года, сын Chas. H. Wetherbee и Kittie Kezer, муж Leola A. Raymond | 1915 n58, 1917 n55, 1918 n57 |
+| Гипотеза | Были ли Sumner F. Merrill и Ethel Eliza Merrill братом и сестрой? | оба родились в Ayer, Mass.; записи о родстве нет — только гипотеза | 1912 n53, 1918 n57 |
+| Противоречие | Жена John W. Davis | брак 1884 с Clara J. Sargent; в 1916–1917 мать его детей — Clara Marshall / Clara L. Marshall: другая жена или тёзка | 1885 n24, 1917 n54, 1918 n57–58 |
 
 ### Контрольный вопрос по оригиналу
 
@@ -22,7 +43,7 @@ python -m ancestory.archive archive-data/amherst.jsonl --query "Ethel Eliza Merr
 
 Источник: [отчёт 1912 года, скан n53](https://archive.org/details/annualreportamhe00amhe_42/page/n53/mode/1up). Если просмотрщик открывает таблицу боком, [откройте изображение](https://archive.org/download/annualreportamhe00amhe_42/page/n53.jpg) и поверните его на 90° против часовой стрелки.
 
-Этот случай проверен вручную и через `/api/research` с живой моделью Yandex AI Studio. Один контрольный запуск занял 9,6 с и использовал 6 231 входной и 271 выходной токен. API вернул обоих родителей, данные для дерева и ссылку на нужный скан.
+Этот случай проверен вручную и с живой моделью Yandex AI Studio: около 12 с, ≈ 7 200 входных и 330 выходных токенов, ≈ 1,8 ₽.
 
 С настроенным `.env`:
 
