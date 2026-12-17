@@ -212,7 +212,8 @@ def main() -> None:
     rows = asyncio.run(run_attacks(args.live, args.corpus) if args.kind == "attacks" else run_golden(args.corpus))
     model = Settings().model.split("/", 3)[-1] if live else None  # pyright: ignore[reportCallIssue]
     path = write_report(args.kind, rows, live, model)
-    print(f"{sum(bool(r.get('ok')) for r in rows)}/{len(rows)} → {path}")
+    judged = [r for r in rows if r.get("ok") is not None]
+    print(f"{sum(bool(r['ok']) for r in judged)}/{len(judged)} → {path}")
     EventLog().write("evaluation", kind=args.kind, live=live, passed=sum(bool(r.get("ok")) for r in rows),
                      total=len(rows))
 
