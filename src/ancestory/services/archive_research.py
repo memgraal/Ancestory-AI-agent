@@ -22,6 +22,7 @@ from ancestory.config import Settings
 from ancestory.family_request import extract_family_clue, is_self_introduction, reply_branch, reply_place
 from ancestory.memorial import compare_fields
 from ancestory.security.guard import GuardUnavailable, contains_suspicious, screen
+from ancestory.services.handoff import Handoff
 from ancestory.observability import EventLog, LoggingHooks, SessionMonitor
 from ancestory.memorial_kinship import KinshipHypothesis, memorial_hypotheses, memorial_matches_surname
 from ancestory.yandex import build_client, build_model
@@ -293,6 +294,7 @@ async def _research(
     settings: Settings, path: Path | None, question: str, *, internet_archive: bool = False,
     shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
     history: list[HistoryTurn] | None = None, hooks: LoggingHooks, memory: dict | None = None,
+    handoff: Handoff,
 ) -> Finding:
     turns = history or []
     place = reply_place(question)
@@ -465,13 +467,21 @@ async def _research(
             output_type=Verdict,
             model_settings=ModelSettings(max_tokens=1500),
         )
+        # The verifier sees exactly the pages listed in research.md, and only ones the MCP returned.
+        folder = handoff.new(hooks.request_id)
+        research_file = handoff.write_research(folder, model_question, pages)
+        by_id = {page.id: page for page in pages}
+        pages = [by_id[page_id] for page_id in dict.fromkeys(handoff.read_research(research_file)) if page_id in by_id]
+        hooks.log.write("handoff", request_id=hooks.request_id, file=str(research_file), pages=len(pages))
         inputs = {
             "question": model_question, "history": context, "confirmed_by_user": memory,
             "pages": [page.model_dump(exclude={"url"}) for page in pages],
         }
         result = await Runner.run(verifier, json.dumps(inputs, ensure_ascii=False),
                                   max_turns=2, run_config=_RUN_CONFIG, hooks=hooks)
-        finding = present_verdict(result.final_output_as(Verdict, raise_if_incorrect_type=True), pages)
+        verdict = result.final_output_as(Verdict, raise_if_incorrect_type=True)
+        handoff.write_verdict(folder, verdict)
+        finding = present_verdict(verdict, pages)
         finding.search_context = search_context
         finding.archive_catalog_url = catalog_url
         if family_question:
@@ -503,7 +513,7 @@ async def research_archive(
     settings: Settings, path: Path | None, question: str, *, internet_archive: bool = False,
     shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
     history: list[HistoryTurn] | None = None, monitor: SessionMonitor | None = None, log: EventLog | None = None,
-    memory: dict | None = None,
+    memory: dict | None = None, handoff: Handoff | None = None,
 ) -> Finding:
     """Run one research request and attach its token usage and cost."""
     log = log or EventLog()
@@ -519,6 +529,7 @@ async def research_archive(
             finding = await _research(
                 settings, path, question, internet_archive=internet_archive, shared=shared,
                 memorial_records=memorial_records, history=history, hooks=hooks, memory=memory,
+                handoff=handoff or Handoff(),
             )
     except Exception as error:
         log.write("research_error", request_id=request_id, error=type(error).__name__)
