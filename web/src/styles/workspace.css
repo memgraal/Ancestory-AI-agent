@@ -186,3 +186,9 @@
 
 .usage-line { margin: 12px 0 0; font-size: 12px; color: var(--mute); }
 .memory-heading { margin: 16px 0 6px; font-size: 13px; font-weight: 650; color: var(--mute); }
+.proposals { margin-top: 16px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+.proposals-title { margin: 0 0 8px; font-size: 13px; color: var(--mute); }
+.proposal { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 6px 0; flex-wrap: wrap; }
+.proposal-actions { display: flex; gap: 8px; }
+.proposal-status { font-size: 13px; color: var(--mute); }
+.proposal-status.approved { color: var(--accent); font-weight: 600; }

@@ -6,7 +6,7 @@ import { AnswerSkeleton, Conversation, type Pending } from './components/Researc
 import { Brand, Sidebar } from './components/Sidebar'
 import { ErrorState, Modal, Skeleton } from './components/UI'
 import type { Memory, SelectedSource, Workspace, WorkspaceStatus } from './types'
-import { addFact, deleteFact, deleteLink, fetchMemory, updateFact } from './memory'
+import { addFact, decideProposal, deleteFact, deleteLink, fetchMemory, updateFact } from './memory'
 import { clearWorkspace, fetchStatus, loadWorkspace, research, saveWorkspace } from './workspace'
 
 type Overlay = { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'reset' }
@@ -110,6 +110,27 @@ export function App() {
     }
   }
 
+  async function decide(dialogueId: string, turnId: string, proposalId: string, approve: boolean) {
+    try {
+      const decided = await decideProposal(proposalId, approve)
+      commit((previous) => ({
+        ...previous,
+        dialogues: previous.dialogues.map((dialogue) => dialogue.id !== dialogueId ? dialogue : {
+          ...dialogue,
+          turns: dialogue.turns.map((turn) => turn.id !== turnId ? turn : {
+            ...turn,
+            finding: { ...turn.finding, proposals: (turn.finding.proposals ?? []).map((proposal) =>
+              proposal.id === proposalId ? { ...proposal, status: decided.status } : proposal) },
+          }),
+        }),
+      }))
+      setMemory(await fetchMemory())
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Решение не сохранено.'
+    }
+  }
+
   function createDialogue() {
     const id = crypto.randomUUID()
     if (commit((previous) => ({
@@ -201,7 +222,8 @@ export function App() {
         pending={task} onAsk={(question) => void ask(dialogue.id, question)}
         onRetry={() => task && void ask(dialogue.id, task.question)} selectedSource={selectedSource}
         onSource={toggleSource} onCloseSource={() => setSelectedSource(null)}
-        onSave={(text) => setOverlay({ kind: 'save', text })} />
+        onSave={(text) => setOverlay({ kind: 'save', text })}
+        onDecide={(turnId, proposalId, approve) => decide(dialogue.id, turnId, proposalId, approve)} />
     </main>
     <Evidence finding={latest?.finding} demo={demo} loading={task?.state === 'loading'}
       failed={task?.state === 'error'} onRetry={() => task && void ask(dialogue.id, task.question)}

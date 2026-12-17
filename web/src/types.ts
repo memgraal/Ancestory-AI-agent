@@ -29,6 +29,13 @@ export interface Usage {
   duration_s: number
 }
 
+export interface Proposal {
+  id: string
+  kind: 'save_fact' | 'save_link'
+  summary: string
+  status: 'pending' | 'approved' | 'rejected'
+}
+
 export interface Finding {
   title: string
   summary: string
@@ -45,6 +52,8 @@ export interface Finding {
   people: Person[]
   sources: Source[]
   usage?: Usage | null
+  proposals?: Proposal[]
+  link_evidence?: { matches: string[]; conflicts: string[] } | null
 }
 
 export interface Turn {

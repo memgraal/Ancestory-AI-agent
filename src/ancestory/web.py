@@ -23,6 +23,7 @@ from ancestory.chat_history import HistoryTurn
 from ancestory.config import Settings
 from ancestory.internet_archive import EXAMPLE_QUERY
 from ancestory.memorial import record_id
+from ancestory.actions import ActionStore, AlreadyDecided, decide, propose_for
 from ancestory.memory import MemoryCorrupted, MemoryStore
 from ancestory.observability import BudgetExceeded, SessionMonitor
 from ancestory.security.guard import GuardUnavailable
@@ -59,6 +60,11 @@ async def _fact_text(request: Request) -> str | JSONResponse:
         return JSONResponse({"error": "Введите текст длиной до 1500 символов."}, status_code=422)
 
 
+class DecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    approve: bool
+
+
 class ResearchRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     question: str = Field(min_length=1, max_length=1500)
@@ -67,7 +73,7 @@ class ResearchRequest(BaseModel):
 
 def create_app(
     archive_path: Path | None = None, settings: Settings | None = None, *, internet_archive: bool = False,
-    memorial_records: tuple[str, ...] = (), memory: MemoryStore | None = None,
+    memorial_records: tuple[str, ...] = (), memory: MemoryStore | None = None, actions: ActionStore | None = None,
 ) -> Starlette:
     if len(memorial_records) > 8:
         raise ValueError("Можно выбрать до восьми карточек")
@@ -102,6 +108,7 @@ def create_app(
         })
 
     memory = memory or MemoryStore()
+    actions = actions or ActionStore()
 
     async def read_memory(_request: Request) -> JSONResponse:
         try:
@@ -141,6 +148,23 @@ def create_app(
         except KeyError:
             return JSONResponse({"error": "Связь не найдена."}, status_code=404)
         return Response(status_code=204)
+
+    async def decide_action(request: Request) -> JSONResponse:
+        if (denied := _foreign_origin(request)) is not None:
+            return denied
+        try:
+            approve = DecisionRequest.model_validate_json(await request.body()).approve
+            proposal = decide(actions, memory, request.path_params["id"], approve)
+        except ValidationError:
+            return JSONResponse({"error": "Ожидается решение approve: true или false."}, status_code=422)
+        except KeyError:
+            return JSONResponse({"error": "Предложение не найдено."}, status_code=404)
+        except AlreadyDecided:
+            return JSONResponse({"error": "Решение по этому предложению уже принято."}, status_code=409)
+        except MemoryCorrupted:
+            return JSONResponse({"error": "Файл памяти повреждён, запись не выполнена."}, status_code=500)
+        logger.info("action=%s kind=%s status=%s", proposal.id[:8], proposal.kind, proposal.status)
+        return JSONResponse(json.loads(proposal.model_dump_json()))
 
     async def ask(request: Request) -> JSONResponse:
         if (denied := _foreign_origin(request)) is not None:
@@ -203,12 +227,15 @@ def create_app(
         except Exception as error:
             logger.warning("research_error=%s", type(error).__name__)
             return JSONResponse({"error": "Архивный поиск сейчас недоступен."}, status_code=502)
+        if archive_mode:
+            finding.proposals = propose_for(finding, actions)
         return JSONResponse(finding.model_dump(mode="json"))
 
     app = Starlette(lifespan=lifespan, routes=[
         Route("/api/status", status),
         Route("/api/research", ask, methods=["POST"]),
         Route("/api/memory", read_memory),
+        Route("/api/actions/{id}", decide_action, methods=["POST"]),
         Route("/api/memory/facts", add_fact, methods=["POST"]),
         Route("/api/memory/facts/{id}", change_fact, methods=["PUT", "DELETE"]),
         Route("/api/memory/links/{id}", delete_link, methods=["DELETE"]),

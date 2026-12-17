@@ -14,6 +14,7 @@ from agents.mcp import MCPServer, MCPServerStdio, create_static_tool_filter
 from mcp.types import CallToolResult
 from pydantic import BaseModel, Field
 
+from ancestory.actions import Proposal
 from ancestory.archive import ArchivePage
 from ancestory.archive_search import ArchiveSearchResult
 from ancestory.chat_history import HistoryTurn, family_context, public_history, refers_to_history
@@ -50,6 +51,11 @@ class Person(BaseModel):
     years: str
 
 
+class LinkEvidence(BaseModel):
+    matches: list[str]
+    conflicts: list[str]
+
+
 class Usage(BaseModel):
     input_tokens: int
     output_tokens: int
@@ -69,6 +75,9 @@ class Finding(BaseModel):
     people: list[Person]
     sources: list[Source]
     usage: Usage | None = None
+    parentage_source_id: str | None = None
+    link_evidence: LinkEvidence | None = None
+    proposals: list[Proposal] = Field(default_factory=list)
 
 
 class Candidates(BaseModel):
@@ -246,6 +255,7 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
     distinct_records = {source.url or source.id for source in sources.values()}
     comparison = verdict.comparison if len(distinct_records) >= 2 else None
     people: list[Person] = []
+    parentage_source_id = None
     parentage_page = index.get(verdict.parentage_page_id or "")
     no_conflict = verdict.comparison is None or verdict.comparison.status == "likely_same"
     if (parentage_page and parentage_page.kind == "record" and parentage_page.id in sources and no_conflict
@@ -255,6 +265,7 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
                 people.append(Person(id=key, name=name[:120], role=role, years=""))
         if people:
             people.append(Person(id="child", name=verdict.child[:120], role="Ребёнок", years=""))
+            parentage_source_id = parentage_page.id
     if comparison:
         fields = comparison.fields
         if len(sources) == 2 and all(page_id.startswith("memorial-") for page_id in sources):
@@ -268,6 +279,7 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
         title=verdict.title[:140], summary=verdict.summary[:1500],
         caution=clean_caution(verdict.caution),
         comparison=comparison, people=people, sources=list(sources.values()),
+        parentage_source_id=parentage_source_id,
     )
 
 

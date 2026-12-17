@@ -1,3 +1,4 @@
+import { Proposals } from './Proposals'
 import {
   ArrowDownIcon, ArrowUpIcon, BookmarkSimpleIcon, BookOpenTextIcon, GitForkIcon,
   InfoIcon, MapPinIcon, UserIcon,
@@ -47,9 +48,10 @@ function RecordComparison({ comparison }: { comparison: NonNullable<Finding['com
   </section>
 }
 
-function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave }: {
+function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onDecide }: {
   turn: Turn; demo: boolean; sourceId?: string; onSource: (id: string) => void
   onCloseSource: () => void; onSave: (text: string) => void
+  onDecide: (proposalId: string, approve: boolean) => Promise<string | null>
 }) {
   const { finding } = turn
   const caution = optionalText(finding.caution)
@@ -88,6 +90,7 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave }: {
         </button>
       </footer>}
       {activeSource && <InlineSource source={activeSource} demo={demo} onClose={onCloseSource} />}
+      <Proposals proposals={finding.proposals ?? []} onDecide={onDecide} />
       {finding.usage && <p className="usage-line">
         {finding.usage.duration_s.toFixed(1)} с · {finding.usage.input_tokens + finding.usage.output_tokens} токенов
         {finding.usage.cost_rub != null && ` · ≈ ${finding.usage.cost_rub.toFixed(2)} ₽`}
@@ -99,11 +102,12 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave }: {
 export interface Pending { question: string; state: 'loading' | 'error'; message?: string }
 
 export function Conversation({ dialogue, demo, suggestions, pending, selectedSource,
-  onAsk, onRetry, onSource, onCloseSource, onSave }: {
+  onAsk, onRetry, onSource, onCloseSource, onSave, onDecide }: {
   demo: boolean; suggestions: string[]
   dialogue: Dialogue; pending?: Pending; selectedSource: SelectedSource | null
   onAsk: (question: string) => void; onRetry: () => void
   onSource: (turnId: string, sourceId: string) => void; onCloseSource: () => void; onSave: (text: string) => void
+  onDecide: (turnId: string, proposalId: string, approve: boolean) => Promise<string | null>
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const userSubmitted = useRef(false)
@@ -129,7 +133,8 @@ export function Conversation({ dialogue, demo, suggestions, pending, selectedSou
           {dialogue.turns.map((turn) => <div className="turn" key={turn.id}>
             <Question text={turn.question} />
             <Answer turn={turn} demo={demo} sourceId={selectedSource?.turnId === turn.id ? selectedSource.sourceId : undefined}
-              onSource={(id) => onSource(turn.id, id)} onCloseSource={onCloseSource} onSave={onSave} />
+              onSource={(id) => onSource(turn.id, id)} onCloseSource={onCloseSource} onSave={onSave}
+              onDecide={(id, approve) => onDecide(turn.id, id, approve)} />
           </div>)}
           {pending && <div className="turn">
             <Question text={pending.question} />
