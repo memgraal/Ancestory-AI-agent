@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ from ancestory.chat_history import HistoryTurn
 from ancestory.config import Settings
 from ancestory.internet_archive import EXAMPLE_QUERY
 from ancestory.memorial import record_id
+from ancestory.observability import BudgetExceeded, SessionMonitor
 from ancestory.services.archive_demo import FIRST_QUESTION, SAME, SECOND_QUESTION, research_demo
 from ancestory.services.archive_research import ArchiveToolFailure, archive_transport, research_archive
 
@@ -47,6 +49,7 @@ def create_app(
         Archive.load(archive_path)
     archive_mode = archive_path is not None or internet_archive or bool(memorial_records)
     active = asyncio.Semaphore(2)
+    monitor = SessionMonitor(budget_rub=float(os.environ.get("ANCESTORY_BUDGET_RUB", "50")))
 
     @asynccontextmanager
     async def lifespan(app: Starlette):
@@ -102,6 +105,7 @@ def create_app(
                             shared=getattr(request.app.state, "archive_transport", None),
                             memorial_records=memorial_records,
                             history=payload.history,
+                            monitor=monitor,
                         ),
                         90,
                     )
@@ -117,6 +121,10 @@ def create_app(
             logger.warning("research_error=yandex_permission")
             return JSONResponse({"error": "У ключа нет доступа к каталогу или модели Yandex AI Studio."},
                                 status_code=503)
+        except BudgetExceeded:
+            logger.warning("research_error=budget")
+            return JSONResponse({"error": "Исчерпан бюджет сессии или расход вызова неизвестен. "
+                                          "Проверьте журнал и перезапустите API."}, status_code=503)
         except TimeoutError:
             logger.warning("research_error=timeout")
             return JSONResponse({"error": "Поиск занял слишком много времени."}, status_code=504)

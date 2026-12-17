@@ -22,6 +22,13 @@ export interface KinshipHypothesis {
   source_ids: [string, string]
 }
 
+export interface Usage {
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number | null
+  duration_s: number
+}
+
 export interface Finding {
   title: string
   summary: string
@@ -37,6 +44,7 @@ export interface Finding {
   } | null
   people: Person[]
   sources: Source[]
+  usage?: Usage | null
 }
 
 export interface Turn {

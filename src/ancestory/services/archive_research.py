@@ -4,10 +4,12 @@ import json
 import logging
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any, Literal
+from uuid import uuid4
 
-from agents import Agent, ModelSettings, RunConfig, RunHooks, Runner
+from agents import Agent, ModelSettings, RunConfig, Runner
 from agents.mcp import MCPServer, MCPServerStdio, create_static_tool_filter
 from mcp.types import CallToolResult
 from pydantic import BaseModel, Field
@@ -18,6 +20,7 @@ from ancestory.chat_history import HistoryTurn, family_context, public_history, 
 from ancestory.config import Settings
 from ancestory.family_request import extract_family_clue, is_self_introduction, reply_branch, reply_place
 from ancestory.memorial import compare_fields
+from ancestory.observability import EventLog, LoggingHooks, SessionMonitor
 from ancestory.memorial_kinship import KinshipHypothesis, memorial_hypotheses, memorial_matches_surname
 from ancestory.yandex import build_client, build_model
 
@@ -46,6 +49,13 @@ class Person(BaseModel):
     years: str
 
 
+class Usage(BaseModel):
+    input_tokens: int
+    output_tokens: int
+    cost_rub: float | None
+    duration_s: float
+
+
 class Finding(BaseModel):
     title: str
     summary: str
@@ -57,6 +67,7 @@ class Finding(BaseModel):
     hypotheses: list[KinshipHypothesis] = Field(default_factory=list)
     people: list[Person]
     sources: list[Source]
+    usage: Usage | None = None
 
 
 class Candidates(BaseModel):
@@ -84,11 +95,6 @@ class Verdict(BaseModel):
     child: str | None
     father: str | None
     mother: str | None
-
-
-class ResearchHooks(RunHooks):
-    async def on_tool_start(self, context, agent, tool):
-        logger.info("agent=%s tool=%s", agent.name, tool.name)
 
 
 class ArchiveToolFailure(RuntimeError):
@@ -251,10 +257,10 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
     )
 
 
-async def research_archive(
+async def _research(
     settings: Settings, path: Path | None, question: str, *, internet_archive: bool = False,
     shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
-    history: list[HistoryTurn] | None = None,
+    history: list[HistoryTurn] | None = None, hooks: LoggingHooks,
 ) -> Finding:
     turns = history or []
     place = reply_place(question)
@@ -339,8 +345,7 @@ async def research_archive(
             else:
                 result = await Runner.run(researcher, json.dumps({"question": model_question, "history": context},
                                                                  ensure_ascii=False),
-                                          max_turns=5, run_config=_RUN_CONFIG, hooks=ResearchHooks())
-                _log_usage(researcher.name, result)
+                                          max_turns=5, run_config=_RUN_CONFIG, hooks=hooks)
                 candidates = parse_candidates(result.final_output_as(str, raise_if_incorrect_type=True))
                 chosen = dict.fromkeys([*sorted(contextual_ids), *candidates.page_ids[:8]])
                 if family_clue and memorial_records:
@@ -408,8 +413,7 @@ async def research_archive(
             "pages": [page.model_dump(exclude={"url"}) for page in pages],
         }
         result = await Runner.run(verifier, json.dumps(inputs, ensure_ascii=False),
-                                  max_turns=2, run_config=_RUN_CONFIG)
-        _log_usage(verifier.name, result)
+                                  max_turns=2, run_config=_RUN_CONFIG, hooks=hooks)
         finding = present_verdict(result.final_output_as(Verdict, raise_if_incorrect_type=True), pages)
         finding.search_context = search_context
         finding.archive_catalog_url = catalog_url
@@ -435,6 +439,31 @@ async def research_archive(
         return finding
 
 
-def _log_usage(name, result) -> None:
-    usage = result.context_wrapper.usage
-    logger.info("agent=%s input_tokens=%s output_tokens=%s", name, usage.input_tokens, usage.output_tokens)
+
+async def research_archive(
+    settings: Settings, path: Path | None, question: str, *, internet_archive: bool = False,
+    shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
+    history: list[HistoryTurn] | None = None, monitor: SessionMonitor | None = None, log: EventLog | None = None,
+) -> Finding:
+    """Run one research request and attach its token usage and cost."""
+    log = log or EventLog()
+    request_id = uuid4().hex[:12]
+    hooks = LoggingHooks(monitor or SessionMonitor(budget_rub=float("inf")), log, settings.model, request_id)
+    started = time.monotonic()
+    log.write("research_start", request_id=request_id, question_chars=len(question))
+    try:
+        finding = await _research(
+            settings, path, question, internet_archive=internet_archive, shared=shared,
+            memorial_records=memorial_records, history=history, hooks=hooks,
+        )
+    except Exception as error:
+        log.write("research_error", request_id=request_id, error=type(error).__name__)
+        raise
+    finding.usage = Usage(
+        input_tokens=hooks.input_tokens, output_tokens=hooks.output_tokens, cost_rub=hooks.cost_rub,
+        duration_s=round(time.monotonic() - started, 2),
+    )
+    log.write("research_done", request_id=request_id, sources=len(finding.sources),
+              input_tokens=hooks.input_tokens, output_tokens=hooks.output_tokens, cost_rub=hooks.cost_rub,
+              duration_s=finding.usage.duration_s)
+    return finding

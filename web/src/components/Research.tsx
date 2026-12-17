@@ -88,6 +88,10 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave }: {
         </button>
       </footer>}
       {activeSource && <InlineSource source={activeSource} demo={demo} onClose={onCloseSource} />}
+      {finding.usage && <p className="usage-line">
+        {finding.usage.duration_s.toFixed(1)} с · {finding.usage.input_tokens + finding.usage.output_tokens} токенов
+        {finding.usage.cost_rub != null && ` · ≈ ${finding.usage.cost_rub.toFixed(2)} ₽`}
+      </p>}
     </div>
   </article>
 }

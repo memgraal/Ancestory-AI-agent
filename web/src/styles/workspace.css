@@ -183,3 +183,5 @@
   .conversation-inner, .composer-wrap { padding-inline: 15px; }
   .answer-actions { align-items: flex-end; }
 }
+
+.usage-line { margin: 12px 0 0; font-size: 12px; color: var(--mute); }
