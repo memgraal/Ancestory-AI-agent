@@ -74,9 +74,7 @@ export function FamilyTree({ version, onDeleteLink }: {
           const { x, y } = points.get(id)!
           return <g key={id} transform={`translate(${x},${y})`} className="tree-node">
             <rect width={NODE_W} height={NODE_H} rx={8} />
-            <text x={NODE_W / 2} y={NODE_H / 2 + 4} textAnchor="middle">
-              {name.length > 22 ? `${name.slice(0, 21)}…` : name}<title>{name}</title>
-            </text>
+            <NodeLabel name={name} />
           </g>
         })}
       </svg>
@@ -102,4 +100,16 @@ function LinkCard({ edge, parent, child, onDelete }: {
     </div>
     <button className="button" onClick={onDelete}>Удалить связь из древа</button>
   </section>
+}
+
+const ELDER = ' (старший)'
+
+// A namesake father keeps his "(старший)" mark on its own line, so truncating the name never hides it.
+function NodeLabel({ name }: { name: string }) {
+  const elder = name.endsWith(ELDER)
+  const base = elder ? name.slice(0, -ELDER.length) : name
+  const short = base.length > 22 ? `${base.slice(0, 21)}…` : base
+  return <text x={NODE_W / 2} y={NODE_H / 2 + (elder ? -3 : 4)} textAnchor="middle">
+    {short}{elder && <tspan x={NODE_W / 2} dy={15} className="tree-node-note">старший</tspan>}<title>{name}</title>
+  </text>
 }

@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Finding } from '../types'
 
 interface Node { id: string; name: string; years?: string }
@@ -94,9 +94,22 @@ function layout(finding: Finding) {
 export function FamilyGraph({ finding }: { finding: Finding }) {
   const marker = useId()
   const { nodes, points, paths, width, height, edges } = layout(finding)
+  const viewport = useRef<HTMLDivElement>(null)
+  const [available, setAvailable] = useState(0)
+  useLayoutEffect(() => {
+    const element = viewport.current
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  // Shrink a wide tree to the side panel; past 72% the text gets too small, so the panel scrolls instead.
+  const scale = available && width > available ? Math.max(0.72, available / width) : 1
   return <figure className="family-graph" aria-label="Схема семейных связей">
-    <div className="family-graph-viewport tree-grid" tabIndex={0} role="region" aria-label="Дерево с прокруткой">
-      <div className="family-graph-canvas" style={{ width, height }} aria-hidden>
+    <div ref={viewport} className="family-graph-viewport tree-grid" tabIndex={0} role="region" aria-label="Дерево с прокруткой">
+      <div style={{ width: width * scale, height: height * scale, marginInline: 'auto' }}>
+      <div className="family-graph-canvas" aria-hidden
+        style={{ width, height, transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: '0 0' }}>
         <svg width={width} height={height} aria-hidden>
           <defs><marker id={marker} viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto">
             <path d="M 0 0 L 8 4 L 0 8 z" className="family-arrow" />
@@ -108,6 +121,7 @@ export function FamilyGraph({ finding }: { finding: Finding }) {
           style={{ left: points.get(id)!.x, top: points.get(id)!.y, width: NODE_W, height: NODE_H }} title={name}>
           <strong>{name}</strong>{years && <small className="truncate">{years}</small>}
         </div>)}
+      </div>
       </div>
     </div>
     <figcaption className="family-legend">

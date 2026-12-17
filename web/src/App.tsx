@@ -254,7 +254,8 @@ export function App() {
       expanded={mobilePanel === 'evidence'} onSource={(id) => latest && toggleSource(latest.id, id)}
       onAsk={focusQuestion} />
     {overlay && <Modal title={overlay.kind === 'save' ? 'Запомнить эти сведения?'
-      : overlay.kind === 'tree' ? 'Семейное древо' : 'Память о семье'} onClose={closeOverlay}>
+      : overlay.kind === 'tree' ? 'Семейное древо' : 'Память о семье'} onClose={closeOverlay}
+      wide={overlay.kind === 'tree'}>
       {overlay.kind === 'tree' && <FamilyTree version={memory.links.length}
         onDeleteLink={(id) => changeMemory(() => deleteLink(id))} />}
       {overlay.kind === 'notes' && <Notes memory={memory}

@@ -190,13 +190,14 @@
 .proposals { margin-top: 16px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
 .proposals-title { margin: 0 0 8px; font-size: 13px; color: var(--mute); }
 .proposal { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 6px 0; flex-wrap: wrap; }
-.proposal > span { min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; }
+.proposal > span { min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; }
 .proposal-actions { display: flex; gap: 8px; }
 .proposal-status { font-size: 13px; color: var(--mute); }
 .proposal-status.approved { color: var(--accent); font-weight: 600; }
 .tree-scroll { overflow: auto; max-height: 52vh; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); }
 .tree-node rect { fill: var(--panel); stroke: var(--accent); stroke-width: 1.2; }
 .tree-node text { font-size: 12px; fill: var(--ink); }
+.tree-node .tree-node-note { font-size: 10px; fill: var(--mute); }
 .tree-edge { cursor: pointer; }
 .tree-edge-hit { fill: none; stroke: transparent; stroke-width: 14; }
 .tree-edge-line { fill: none; stroke: var(--accent); stroke-width: 1.6; }
@@ -205,5 +206,16 @@
 .link-card h3 { margin: 0 0 6px; font-size: 15px; }
 .link-evidence { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 10px 0; }
 .link-evidence h4 { margin: 0 0 4px; font-size: 13px; }
-.link-evidence ul { margin: 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }
+.link-evidence ul { margin: 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; list-style: disc; }
+.link-evidence li + li { margin-top: 3px; }
 .answer-summary { white-space: pre-wrap; }
+
+/* Memory list: text and its buttons share one row instead of stacking. */
+.notes .note-list li { display: flex; align-items: flex-start; gap: 8px; }
+.notes .note-list li > p { flex: 1; min-width: 0; }
+.notes .note-list li > form { flex: 1; min-width: 0; }
+.notes .note-list li > .note-controls { margin-top: 0; flex-shrink: 0; }
+
+/* The confirmed tree grows sideways with every generation: give it room, center small trees. */
+.modal.modal-wide { width: min(860px, calc(100% - 32px)); }
+.tree-scroll svg { display: block; margin-inline: auto; }
