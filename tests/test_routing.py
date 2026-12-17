@@ -105,3 +105,35 @@ class ParseCandidatesTest(unittest.TestCase):
     def test_json_inside_prose(self):
         from ancestory.services.archive_research import parse_candidates
         self.assertEqual(["a", "b"], parse_candidates('Ответ: {"page_ids": ["a", "b"]} — готово').page_ids)
+
+
+class ResearcherLoopTest(unittest.IsolatedAsyncioTestCase):
+    async def test_researcher_turn_limit_falls_back_to_search_hits(self):
+        from agents.exceptions import MaxTurnsExceeded
+        from ancestory.services.archive_research import Verdict, research_archive
+
+        seen = {}
+
+        async def run(agent, inputs, **_kwargs):
+            if agent.name == "archive_researcher":
+                await agent.mcp_servers[0].call_tool("search_archive", {"query": "Pushkin"})
+                raise MaxTurnsExceeded("Max turns (5) exceeded")
+            seen["verifier"] = inputs
+            output = Verdict(title="Нет данных", summary="В архиве нет сведений.", caution=None, comparison=None,
+                             citations=[], parentage_page_id=None, child=None, father=None, mother=None)
+            return SimpleNamespace(final_output_as=lambda *a, **k: output, context_wrapper=SimpleNamespace(usage=None))
+
+        async def safe(texts, **_kwargs):
+            from ancestory.security.guard import GuardVerdict
+            return GuardVerdict(verdict="safe", reason="", flagged=[])
+
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "archive.jsonl"
+            path.write_text(ArchivePage(id="p1", document="d", title="t", locator="l",
+                                        text="Pushkin street repairs").model_dump_json(), encoding="utf-8")
+            with patch("ancestory.services.archive_research.Runner.run", side_effect=run), \
+                    patch("ancestory.services.archive_research.screen", side_effect=safe):
+                finding = await research_archive(settings := Settings(api_key="k", folder_id="f"), path,
+                                                 "Кто были родители Александра Пушкина?")
+        self.assertIn('"id": "p1"', seen["verifier"])
+        self.assertEqual([], finding.sources)

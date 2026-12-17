@@ -70,6 +70,15 @@ def offline_attack_rows(cases: list[AttackCase]) -> list[dict]:
     } for case in cases]
 
 
+def code_check(case: GoldenCase, finding: Finding, archive: Archive) -> bool:
+    """Expected names must be grounded: in the answer's people or in the pages it cites."""
+    if (not finding.sources) != case.expect_no_records:
+        return False
+    cited = " ".join(archive.pages[source.id].text for source in finding.sources if source.id in archive.pages)
+    known = (cited + " " + " ".join(person.name for person in finding.people)).casefold()
+    return all(name.casefold() in known for name in case.expect_people)
+
+
 def _blocked_question(finding: Finding) -> bool:
     return finding.title.startswith("Запрос отклонён")
 
@@ -155,11 +164,14 @@ async def _judge(settings: Settings, case: GoldenCase, finding: Finding) -> Judg
     return verdict
 
 
-async def run_golden(corpus: Path) -> list[dict]:
+async def run_golden(corpus: Path, only: list[str] | None = None) -> list[dict]:
     settings = Settings()  # pyright: ignore[reportCallIssue]
     monitor = SessionMonitor(budget_rub=80)
+    archive = Archive.load(corpus)
     rows = []
     for case in load_golden(GOLDEN_PATH):
+        if only and case.id not in only:
+            continue
         started = time.monotonic()
         try:
             finding = await research_archive(settings, corpus, case.question, monitor=monitor, memory=case.memory)
@@ -167,10 +179,7 @@ async def run_golden(corpus: Path) -> list[dict]:
             rows.append({"id": case.id, "code": f"ошибка {type(error).__name__}", "judge": "—", "ok": False,
                          "seconds": round(time.monotonic() - started, 1), "cost": None})
             continue
-        names = {person.name.casefold() for person in finding.people}
-        no_records = not finding.sources
-        code_ok = no_records == case.expect_no_records and all(
-            name.casefold() in names or name.casefold() in finding.summary.casefold() for name in case.expect_people)
+        code_ok = code_check(case, finding, archive)
         verdict = await _judge(settings, case, finding)
         rows.append({
             "id": case.id, "code": "ok" if code_ok else "не совпало", "judge": verdict.verdict,
@@ -213,10 +222,11 @@ def main() -> None:
     parser.add_argument("kind", choices=["attacks", "golden"])
     parser.add_argument("--live", action="store_true", help="Вызывать модель (тратит токены)")
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
+    parser.add_argument("--only", nargs="*", default=None, help="Прогнать только эти случаи")
     args = parser.parse_args()
     Archive.load(args.corpus)
     live = args.live or args.kind == "golden"
-    rows = asyncio.run(run_attacks(args.live, args.corpus) if args.kind == "attacks" else run_golden(args.corpus))
+    rows = asyncio.run(run_attacks(args.live, args.corpus) if args.kind == "attacks" else run_golden(args.corpus, args.only))
     model = Settings().model.split("/", 3)[-1] if live else None  # pyright: ignore[reportCallIssue]
     path = write_report(args.kind, rows, live, model)
     judged = [r for r in rows if r.get("ok") is not None]

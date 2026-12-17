@@ -10,6 +10,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from agents import Agent, ModelSettings, RunConfig, Runner
+from agents.exceptions import MaxTurnsExceeded
 from agents.mcp import MCPServer, MCPServerStdio, create_static_tool_filter
 from mcp.types import CallToolResult
 from pydantic import BaseModel, Field
@@ -397,11 +398,16 @@ async def _research(
             if family_clue and selected_cards_only:
                 chosen = dict.fromkeys(server.retrieved_pages)
             else:
-                result = await Runner.run(researcher, json.dumps({"question": model_question, "history": context,
-                                                                  "confirmed_by_user": memory},
-                                                                 ensure_ascii=False),
-                                          max_turns=5, run_config=_RUN_CONFIG, hooks=hooks)
-                candidates = parse_candidates(result.final_output_as(str, raise_if_incorrect_type=True))
+                try:
+                    result = await Runner.run(researcher, json.dumps({"question": model_question, "history": context,
+                                                                      "confirmed_by_user": memory},
+                                                                     ensure_ascii=False),
+                                              max_turns=5, run_config=_RUN_CONFIG, hooks=hooks)
+                    candidates = parse_candidates(result.final_output_as(str, raise_if_incorrect_type=True))
+                except MaxTurnsExceeded:
+                    # The researcher kept searching: the verifier judges what the searches returned.
+                    logger.warning("researcher_max_turns")
+                    candidates = Candidates(page_ids=[])
                 chosen = dict.fromkeys([*sorted(contextual_ids), *candidates.page_ids[:8]])
                 for page_id in server.top_hits:
                     if len(chosen) >= 8:
@@ -476,6 +482,11 @@ async def _research(
                 "вывода по-русски, а не заголовок документа. Если есть только совпадающие имена "
                 "в разных строках, parentage_page_id=null. "
                 "Не выдумывай имена родителей. "
+                "Если записи, прямо называющей родство, нет, не утверждай ни родство, ни его отсутствие: "
+                "перечисли совпадения и расхождения и назови вывод гипотезой, указав, какой документ её проверит. "
+                "Тёзок различай по возрасту, супругу и родителям: человек 21 года, чьим отцом назван "
+                "человек с тем же именем, — это сын-тёзка, а не тот же человек. "
+                "«По матери» значит через мать человека, «по отцу» — через отца; не подменяй одну линию другой. "
                 "Для цепочки через несколько записей (дед, бабушка, родители матери) иди по шагам: "
                 "в записи о человеке найди нужного родителя (по матери — мать, maiden name of mother; "
                 "по отцу — отец), затем найди этого родителя как жениха, невесту или ребёнка в другой записи "
@@ -487,7 +498,7 @@ async def _research(
                 "доказательство. Если переданные страницы им противоречат, назови расхождение в caution."
             ),
             output_type=Verdict,
-            model_settings=ModelSettings(max_tokens=1500),
+            model_settings=ModelSettings(max_tokens=1500, temperature=0),
         )
         # The verifier sees exactly the pages listed in research.md, and only ones the MCP returned.
         folder = handoff.new(hooks.request_id)

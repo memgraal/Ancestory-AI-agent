@@ -39,3 +39,20 @@ class LiveRunResilienceTest(unittest.IsolatedAsyncioTestCase):
             rows = await evaluation.run_attacks(True, evaluation.DEFAULT_CORPUS)
         self.assertEqual(len(load_attacks(ATTACKS_PATH)), len(rows))
         self.assertTrue(all(row["ok"] is False and "RuntimeError" in row["detail"] for row in rows))
+
+
+class CodeCheckTest(unittest.TestCase):
+    def test_names_found_in_cited_pages_count_even_if_summary_is_russian(self):
+        from ancestory.archive import Archive, ArchivePage
+        from ancestory.evaluation import GoldenCase, code_check
+        from ancestory.services.archive_research import Finding
+
+        archive = Archive([ArchivePage(id="p", document="d", title="t", locator="l",
+                                       text="Ethel Eliza Merrill, parents William F. Merrill and Lizzie W. Marston")])
+        case = GoldenCase(id="c", question="q", memory=None, rubric="r", expect_no_records=False,
+                          expect_people=["William F. Merrill", "Lizzie W. Marston"])
+        finding = Finding.model_validate({"title": "t", "summary": "Отец — Уильям Ф. Меррилл", "people": [],
+                                          "sources": [{"id": "p", "title": "t", "locator": "l", "excerpt": "x", "evidence": "x"}]})
+        self.assertTrue(code_check(case, finding, archive))
+        finding_without = finding.model_copy(update={"sources": []})
+        self.assertFalse(code_check(case, finding_without, archive))
