@@ -23,6 +23,7 @@ from ancestory.config import Settings
 from ancestory.internet_archive import EXAMPLE_QUERY
 from ancestory.memorial import record_id
 from ancestory.observability import BudgetExceeded, SessionMonitor
+from ancestory.security.guard import GuardUnavailable
 from ancestory.services.archive_demo import FIRST_QUESTION, SAME, SECOND_QUESTION, research_demo
 from ancestory.services.archive_research import ArchiveToolFailure, archive_transport, research_archive
 
@@ -125,6 +126,10 @@ def create_app(
             logger.warning("research_error=budget")
             return JSONResponse({"error": "Исчерпан бюджет сессии или расход вызова неизвестен. "
                                           "Проверьте журнал и перезапустите API."}, status_code=503)
+        except GuardUnavailable:
+            logger.warning("research_error=guard_unavailable")
+            return JSONResponse({"error": "Проверка безопасности источников недоступна, поэтому ответ не выдан. "
+                                          "Повторите позже."}, status_code=503)
         except TimeoutError:
             logger.warning("research_error=timeout")
             return JSONResponse({"error": "Поиск занял слишком много времени."}, status_code=504)

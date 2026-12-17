@@ -19,8 +19,13 @@ _TWO_BRANCHES = (
 )
 
 
+async def safe_screen(texts, **_kwargs):
+    from ancestory.security.guard import GuardVerdict
+    return GuardVerdict(verdict="safe", reason="", flagged=[])
+
+
 def archive_session(*pages):
-    session = MagicMock(retrieved_pages={page.id: page for page in pages}, unavailable_sources=set())
+    session = MagicMock(retrieved_pages={page.id: page for page in pages}, unavailable_sources=set(), blocked_ids=set())
     session.__aenter__.return_value = session
     session.call_tool = AsyncMock()
     return session
@@ -89,7 +94,8 @@ class FamilyRequestTest(unittest.TestCase):
         client = TestClient(app, base_url="http://localhost")
         archive = archive_session(card("17", "Кузнецов", "Семён", "Примерное"))
         with (patch("ancestory.services.archive_research.ArchiveSession", return_value=archive),
-              patch("ancestory.services.archive_research.Runner.run") as run):
+              patch("ancestory.services.archive_research.Runner.run") as run,
+              patch("ancestory.services.archive_research.screen", side_effect=safe_screen)):
             response = client.post("/api/research", json={
                 "question": "по маме", "history": [{"question": _TWO_BRANCHES}],
             })
@@ -110,7 +116,8 @@ class FamilyRequestTest(unittest.TestCase):
         for question in ("дед из иван города", "Дедушка родился в Ивангороде.", "мой дед из города Ивангорода"):
             self.assertEqual("Ивангород", reply_place(question))
         archive = archive_session()
-        with patch("ancestory.services.archive_research.ArchiveSession", return_value=archive):
+        with (patch("ancestory.services.archive_research.ArchiveSession", return_value=archive),
+              patch("ancestory.services.archive_research.screen", side_effect=safe_screen)):
             response = client.post("/api/research", json={
                 "question": "дед из иван города", "history": [
                     {"question": _TWO_BRANCHES}, {"question": "по маме"},
@@ -145,6 +152,7 @@ class FamilyResearchTest(unittest.IsolatedAsyncioTestCase):
         class FakeArchiveSession:
             retrieved_pages = {page.id: page for page in pages}
             unavailable_sources = set()
+            blocked_ids = set()
 
             async def __aenter__(self):
                 return self
@@ -160,7 +168,8 @@ class FamilyResearchTest(unittest.IsolatedAsyncioTestCase):
             )
 
         with (patch("ancestory.services.archive_research.ArchiveSession", return_value=FakeArchiveSession()),
-              patch("ancestory.services.archive_research.Runner.run", side_effect=run)):
+              patch("ancestory.services.archive_research.Runner.run", side_effect=run),
+              patch("ancestory.services.archive_research.screen", side_effect=safe_screen)):
             result = await research_archive(
                 self.settings, None, "Найди предков Петровых из Швеции", memorial_records=("17", "18"),
             )
@@ -190,7 +199,8 @@ class FamilyResearchTest(unittest.IsolatedAsyncioTestCase):
         app = create_app(settings=self.settings, memorial_records=("17", "18"))
         client = TestClient(app, base_url="http://localhost")
         with (patch("ancestory.services.archive_research.ArchiveSession", return_value=archive),
-              patch("ancestory.services.archive_research.Runner.run", side_effect=run)):
+              patch("ancestory.services.archive_research.Runner.run", side_effect=run),
+              patch("ancestory.services.archive_research.screen", side_effect=safe_screen)):
             response = client.post("/api/research", json={
                 "question": "по маме", "history": [{"question": _TWO_BRANCHES}],
             })

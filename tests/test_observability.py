@@ -23,6 +23,11 @@ def usage(input_tokens, output_tokens, cached=0):
     )
 
 
+async def safe_screen(texts, **_kwargs):
+    from ancestory.security.guard import GuardVerdict
+    return GuardVerdict(verdict="safe", reason="", flagged=[])
+
+
 class CostTest(unittest.TestCase):
     def test_cost_with_cache(self):
         self.assertAlmostEqual(0.45, estimate_cost("gpt://folder/qwen3.6-35b-a3b/latest", 3000, 2000, 500))
@@ -99,7 +104,8 @@ class ResearchUsageTest(unittest.IsolatedAsyncioTestCase):
             log = EventLog(Path(work) / "log.jsonl")
             monitor = SessionMonitor(budget_rub=10)
             settings = Settings(api_key="test-key", folder_id="test-folder", model_path="qwen3.6-35b-a3b")
-            with patch("ancestory.services.archive_research.Runner.run", side_effect=run):
+            with patch("ancestory.services.archive_research.Runner.run", side_effect=run), \
+                    patch("ancestory.services.archive_research.screen", side_effect=safe_screen):
                 finding = await research_archive(settings, write_archive(work), "Петрова 1900",
                                                  monitor=monitor, log=log)
             events = [json.loads(line)["event"] for line in log.path.read_text(encoding="utf-8").splitlines()]

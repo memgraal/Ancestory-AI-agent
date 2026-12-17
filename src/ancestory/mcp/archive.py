@@ -13,6 +13,7 @@ from ancestory.archive import Archive
 from ancestory.archive_search import ArchiveSearchResult, ParallelArchiveSearch, SearchSource
 from ancestory.internet_archive import CachedInternetArchive
 from ancestory.memorial import MemorialCard, record_id
+from ancestory.security.guard import contains_suspicious
 
 
 def create_server(search: ParallelArchiveSearch) -> MCPServer:
@@ -28,6 +29,13 @@ def create_server(search: ParallelArchiveSearch) -> MCPServer:
         if os.environ.get("ANCESTORY_SIMULATE_ARCHIVE_OUTAGE") == "1":
             raise RuntimeError("Архив временно недоступен")
         result = await search.search(query, limit)
+        # One check point for every source and every MCP client.
+        blocked = [page.id for page in result.pages if contains_suspicious(page.text, source="document")]
+        if blocked:
+            logger.warning("tool=search_archive blocked=%s", len(blocked))
+            result = result.model_copy(update={
+                "pages": [page for page in result.pages if page.id not in blocked], "blocked": blocked,
+            })
         logger.info("tool=search_archive matches=%s", len(result.pages))
         return result
 

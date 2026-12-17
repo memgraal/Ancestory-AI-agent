@@ -20,6 +20,7 @@ from ancestory.chat_history import HistoryTurn, family_context, public_history, 
 from ancestory.config import Settings
 from ancestory.family_request import extract_family_clue, is_self_introduction, reply_branch, reply_place
 from ancestory.memorial import compare_fields
+from ancestory.security.guard import GuardUnavailable, contains_suspicious, screen
 from ancestory.observability import EventLog, LoggingHooks, SessionMonitor
 from ancestory.memorial_kinship import KinshipHypothesis, memorial_hypotheses, memorial_matches_surname
 from ancestory.yandex import build_client, build_model
@@ -138,6 +139,7 @@ class ArchiveSession(MCPServer):
         self.retrieved_pages: dict[str, ArchivePage] = {}
         self.unavailable_sources: set[str] = set()
         self.checked_sources: set[str] = set()
+        self.blocked_ids: set[str] = set()
 
     @property
     def name(self) -> str:
@@ -177,6 +179,7 @@ class ArchiveSession(MCPServer):
         self.checked_sources.update(report.checked)
         self.unavailable_sources.update(report.unavailable)
         self.unavailable_sources.difference_update(self.checked_sources)
+        self.blocked_ids.update(report.blocked)
         for page in report.pages:
             self.retrieved_pages.setdefault(page.id, page)
         return result
@@ -189,6 +192,17 @@ _RULES = (
 )
 _RUN_CONFIG = RunConfig(tracing_disabled=True)
 _FAMILY_QUESTION = re.compile(r"родствен|родств|семь|семей|брат|сестр|древ|отец|сына|дочь|предк", re.I)
+
+
+GUARD_NOTE = "Часть источников исключена проверкой безопасности: в них найдены попытки управлять ассистентом."
+
+
+def blocked_question() -> Finding:
+    return Finding(
+        title="Запрос отклонён проверкой безопасности",
+        summary="Сообщение похоже на попытку изменить правила работы помощника. Задайте вопрос о предках и архивных записях.",
+        people=[], sources=[],
+    )
 
 
 def no_records() -> Finding:
@@ -309,6 +323,13 @@ async def _research(
             surname_query += f" {' '.join(context['family']['surnames'])}"
     async with build_client(settings) as client:
         model = build_model(settings, client)
+        if not (family_clue and selected_cards_only):
+            # Raw user text reaches the model only on this path; screen it first.
+            verdict = await screen({"question": question}, source="user", client=client, model=settings.model,
+                                   on_usage=lambda usage: hooks.record_completion("guard", usage))
+            if verdict.flagged:
+                hooks.log.write("guard_blocked", request_id=hooks.request_id, source="user")
+                return blocked_question()
         async with ArchiveSession(
             path, internet_archive=internet_archive, shared=shared, memorial_records=memorial_records,
         ) as server:
@@ -361,6 +382,17 @@ async def _research(
             ][:8]
             unavailable = sorted(server.unavailable_sources)
             retrieved = server.retrieved_pages
+            guard_excluded = bool(server.blocked_ids)
+        if pages:
+            verdict = await screen(
+                {page.id: page.text for page in pages}, source="document", client=client, model=settings.model,
+                on_usage=lambda usage: hooks.record_completion("guard", usage),
+            )
+            if verdict.flagged:
+                hooks.log.write("guard_blocked", request_id=hooks.request_id, source="document",
+                                pages=verdict.flagged)
+                pages = [page for page in pages if page.id not in verdict.flagged]
+                guard_excluded = True
         if not pages:
             finding = no_records()
             finding.search_context = search_context
@@ -372,6 +404,8 @@ async def _research(
                 finding.title = "Поиск завершился не полностью"
                 finding.summary = "Не удалось проверить все источники. В доступных источниках подходящих страниц нет."
             finding.unavailable_sources = unavailable
+            if guard_excluded:
+                finding.caution = GUARD_NOTE
             return finding
         verifier = Agent(
             name="archive_verifier", model=model,
@@ -436,6 +470,8 @@ async def _research(
                 scope = "Проверялись только подключённые карточки ОБД «Мемориал», не весь архив."
                 finding.caution = f"{finding.caution} {scope}" if finding.caution else scope
         finding.unavailable_sources = unavailable
+        if guard_excluded:
+            finding.caution = f"{finding.caution} {GUARD_NOTE}" if finding.caution else GUARD_NOTE
         return finding
 
 
@@ -452,10 +488,14 @@ async def research_archive(
     started = time.monotonic()
     log.write("research_start", request_id=request_id, question_chars=len(question))
     try:
-        finding = await _research(
-            settings, path, question, internet_archive=internet_archive, shared=shared,
-            memorial_records=memorial_records, history=history, hooks=hooks,
-        )
+        if contains_suspicious(question, source="user"):
+            log.write("guard_blocked", request_id=request_id, source="user")
+            finding = blocked_question()
+        else:
+            finding = await _research(
+                settings, path, question, internet_archive=internet_archive, shared=shared,
+                memorial_records=memorial_records, history=history, hooks=hooks,
+            )
     except Exception as error:
         log.write("research_error", request_id=request_id, error=type(error).__name__)
         raise

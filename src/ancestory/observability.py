@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from agents import RunHooks
@@ -122,6 +123,23 @@ class LoggingHooks(RunHooks):
             input_tokens=usage.input_tokens, cached_tokens=_cached(usage),
             output_tokens=usage.output_tokens, cost_rub=cost,
         )
+
+    def record_completion(self, agent: str, usage: Any) -> None:
+        """Record a direct chat.completions call (e.g. the guard) made outside the agent loop."""
+        self.monitor.check_budget()
+        details = getattr(usage, "prompt_tokens_details", None)
+        converted = None if usage is None else SimpleNamespace(
+            input_tokens=getattr(usage, "prompt_tokens", None), output_tokens=getattr(usage, "completion_tokens", None),
+            input_tokens_details=SimpleNamespace(cached_tokens=getattr(details, "cached_tokens", 0) or 0),
+        )
+        cost = self.monitor.record(agent, self.model, converted)
+        if converted is not None and converted.input_tokens is not None:
+            self.input_tokens += converted.input_tokens
+            self.output_tokens += converted.output_tokens or 0
+        self.cost_rub = None if cost is None or self.cost_rub is None else self.cost_rub + cost
+        self.log.write("llm_call", request_id=self.request_id, agent=agent, model=model_name(self.model),
+                       input_tokens=getattr(converted, "input_tokens", None),
+                       output_tokens=getattr(converted, "output_tokens", None), cost_rub=cost)
 
     async def on_tool_start(self, context, agent, tool) -> None:
         self._tool_started[tool.name] = time.monotonic()

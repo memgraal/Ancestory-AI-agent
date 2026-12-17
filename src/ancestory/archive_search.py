@@ -17,6 +17,7 @@ class ArchiveSearchResult(BaseModel):
     pages: list[ArchivePage]
     checked: list[str]
     unavailable: list[str]
+    blocked: list[str] = []
 
 
 @dataclass(frozen=True)

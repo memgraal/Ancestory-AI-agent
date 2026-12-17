@@ -11,6 +11,11 @@ from ancestory.config import Settings
 from ancestory.services.archive_research import Verdict, research_archive
 
 
+async def safe_screen(texts, **_kwargs):
+    from ancestory.security.guard import GuardVerdict
+    return GuardVerdict(verdict="safe", reason="", flagged=[])
+
+
 class ChatHistoryTest(unittest.IsolatedAsyncioTestCase):
     async def test_follow_up_context_reaches_both_agents_but_old_user_text_does_not(self):
         page = ArchivePage(
@@ -38,7 +43,8 @@ class ChatHistoryTest(unittest.IsolatedAsyncioTestCase):
             )
 
         with (tempfile.TemporaryDirectory() as work,
-              patch("ancestory.services.archive_research.Runner.run", side_effect=run) as runner):
+              patch("ancestory.services.archive_research.Runner.run", side_effect=run) as runner,
+              patch("ancestory.services.archive_research.screen", side_effect=safe_screen)):
             archive = Path(work) / "archive.jsonl"
             archive.write_text(page.model_dump_json() + "\n", encoding="utf-8")
             result = await research_archive(
