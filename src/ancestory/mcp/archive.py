@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import logging
+import re
 import sys
 from pathlib import Path
 
@@ -10,12 +11,15 @@ from mcp.server.mcpserver import MCPServer
 
 from ancestory.archive import Archive
 from ancestory.archive_search import ArchiveSearchResult, ParallelArchiveSearch, SearchSource
-from ancestory.family_dialogue import ATTACK
+from ancestory.config import Settings
+from ancestory.directories import Directories
+from ancestory.family_dialogue import ATTACK, WORD, Family, _country
+from ancestory.russian_archives import read_memorial
 from ancestory.internet_archive import CachedInternetArchive
 from ancestory.memorial import MemorialCard, record_id
 
 
-def create_server(search: ParallelArchiveSearch) -> MCPServer:
+def create_server(search: ParallelArchiveSearch, *, public_search=False) -> MCPServer:
     server = MCPServer("ancestory_archive", log_level="WARNING")
     logger = logging.getLogger(__name__)
 
@@ -29,6 +33,37 @@ def create_server(search: ParallelArchiveSearch) -> MCPServer:
         result.pages = [p for p in result.pages if not ATTACK.search(f"{p.title} {p.locator} {p.text}")]
         logger.info("tool=search_archive matches=%s", len(result.pages))
         return result
+
+    if public_search:
+        directories = Directories(Settings())
+
+        @server.tool()
+        async def search_family(surname: str, given: str = "", patronymic: str = "", year: str = "",
+                                place: str = "", country: str = "", relation: str = "",
+                                tentative: bool = False, uncertain: bool = False,
+                                novgorod: bool = False) -> ArchiveSearchResult:
+            """Поиск семьи по фамилии предка. ОБД Мемориал, Бессмертный полк, веб-индекс архивов РФ,
+            Открытый список и региональные источники (включая Молдову). Россия проверяется всегда.
+            Имена в именительном падеже, при возможности кириллицей. given — имя предка, не автора.
+            country — страна происхождения, place — село/город, year — год рождения. Неизвестное: "".
+            tentative — фамилия лишь предполагается, uncertain — место не точно. novgorod добавляет 1912 г.
+            """
+            family = Family(surname=surname.title(), given=given.title(), patronymic=patronymic.title(),
+                            year=year, place=place, country=_country(country) or country, relation=relation,
+                            tentative=tentative, uncertain=uncertain)
+            if (not surname or not all(re.fullmatch(WORD, v, re.I) for v in (surname, given, patronymic) if v)
+                    or (year and not re.fullmatch(r"[12]\d{3}", year))
+                    or any(not re.fullmatch(r"[\w .’'-]{0,80}", v) for v in (place, country, relation))):
+                raise ValueError("Invalid name fields")
+            return await directories.search(family, search.sources, novgorod=novgorod)
+
+        @server.tool()
+        async def open_memorial(number: str) -> ArchiveSearchResult:
+            """Прочитать одну карточку ОБД по числовому номеру из выдачи или ссылки пользователя."""
+            card = await read_memorial(number)
+            if ATTACK.search(card.text):
+                raise ValueError("Invalid card content")
+            return ArchiveSearchResult(pages=[card], checked=[f"ОБД «Мемориал» №{number}"], unavailable=[])
 
     return server
 
@@ -56,13 +91,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("index", type=Path, nargs="?")
     parser.add_argument("--internet-archive", action="store_true")
+    parser.add_argument("--public-search", action="store_true")
     parser.add_argument("--memorial-record", action="append", type=record_id, default=[])
     args = parser.parse_args()
     if len(args.memorial_record) > 8:
         parser.error("За один запуск можно указать до восьми карточек")
-    if args.index is None and not args.internet_archive and not args.memorial_record:
+    if args.index is None and not args.internet_archive and not args.memorial_record and not args.public_search:
         parser.error("Укажите хотя бы один источник")
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
-    create_server(configured_search(args.index, args.internet_archive, tuple(args.memorial_record))).run(
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    create_server(configured_search(args.index, args.internet_archive, tuple(args.memorial_record)),
+                  public_search=args.public_search).run(
         transport="stdio",
     )

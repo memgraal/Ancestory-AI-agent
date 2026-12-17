@@ -12,9 +12,13 @@ import httpx
 
 from ancestory.archive import ArchivePage
 from ancestory.archive_search import ParallelArchiveSearch, SearchSource
-from ancestory.family_dialogue import Family, WORD
+from ancestory.family_dialogue import ATTACK, Family, WORD
+from ancestory.internet_archive import CachedInternetArchive
+from ancestory.memorial_kinship import memorial_matches_surname
+from ancestory.russian_archives import RussianArchives, read_memorial
 
 BOOK = "Книга памяти Молдовы · 7 томов"
+NOVGOROD = "Новгородская губерния · 1912"
 BOOK_SITE = "https://arhiva.gov.md/lista-basarabenilor-cazuti-in-al-doilea-razboi-mondial-56-000-persoane/"
 VOLUMES = (
     "1957crjDHXh3IFJPultmfmu_LEsLxq2E3", "1vI9CWMUyu211Sgnw8WMHW7lPK472UbOQ",
@@ -117,8 +121,10 @@ def saved_titles() -> list[ArchivePage]:
 
 
 class Directories:
-    def __init__(self):
+    def __init__(self, settings=None):
         self.cache: dict[tuple[str, str], tuple[float, list[ArchivePage]]] = {}
+        self.russia = RussianArchives(settings)
+        self.novgorod = CachedInternetArchive()
 
     async def lookup(self, edition: str, prefix: str) -> list[ArchivePage]:
         if edition not in EDITIONS or not re.fullmatch(rf"{WORD}(?: {WORD})?", prefix, re.I):
@@ -154,7 +160,7 @@ class Directories:
         self.cache[key] = monotonic() + 300, pages
         return pages
 
-    async def search(self, family: Family, extra: list[SearchSource], limit: int = 8):
+    async def search(self, family: Family, extra: list[SearchSource], limit: int = 14, *, novgorod=False):
         async def book(_query, size):
             return book_pages(family, size)
 
@@ -167,7 +173,10 @@ class Directories:
                 return sorted(pages, key=lambda p: -sum(t in p.title.lower() for t in terms))[:size]
             return SearchSource(EDITIONS[edition], 7, find)
 
-        sources = []
+        sources = [*self.russia.sources(family, name_prefix(family, "ru"))]
+        extra = [s for s in extra if not s.label.startswith("Амхерст") or re.search("[a-z]", family.surname, re.I)]
+        if novgorod and not any(s.label == "Internet Archive" for s in extra):
+            extra.append(SearchSource(NOVGOROD, 15, self.novgorod.search))
         if family.country in ("", "Молдова", "Румыния", "Украина"):
             sources.append(SearchSource(BOOK, 2, book))
         if family.country in ("Украина", ""):
@@ -176,7 +185,7 @@ class Directories:
             sources.append(wiki("by"))
         sources.append(wiki("ru"))
         # Local and explicitly selected providers receive the surname only.
-        report = await ParallelArchiveSearch(sources + extra).search(family.surname, limit)
+        report = await ParallelArchiveSearch(sources + extra).search(family.surname, limit, budget=14)
         for edition, label in EDITIONS.items():
             if label not in report.unavailable:
                 continue
@@ -186,5 +195,29 @@ class Directories:
             if saved:
                 report.checked.append(f"Копия заголовков · {edition.upper()}")
                 report.pages.extend(saved[:4])
-        report.pages = report.pages[:limit]
+        def matches(page):
+            if ATTACK.search(f"{page.title} {page.locator} {page.text}"):
+                return False
+            if page.id.startswith(("openlist-", "cartea-", "ru-")):
+                return True
+            if page.id.startswith("memorial-") and page.text.startswith("Фамилия:"):
+                return memorial_matches_surname(page, family.surname)
+            surname = family.surname.lower().replace("ё", "е")
+            return bool(re.search(rf"\b{re.escape(surname)}(?:а|у|ым|ъ)?\b",
+                                  page.text.lower().replace("ё", "е")))
+
+        report.pages = [p for p in report.pages if matches(p)][:limit]
+        # A partial card fetch must not destroy the indexed row or other hits.
+        async def enrich(row):
+            try:
+                page = await read_memorial(row.id.removeprefix("memorial-"))
+                if matches(page):
+                    report.pages[report.pages.index(row)] = page
+                    return
+            except (httpx.HTTPError, ValueError):
+                pass
+            report.unavailable.append(f"полная карточка ОБД №{row.id[9:]}")
+
+        rows = [p for p in report.pages if p.id.startswith("memorial-") and p.text.startswith("ФИО:")]
+        await asyncio.gather(*(enrich(row) for row in rows[:3]))
         return report

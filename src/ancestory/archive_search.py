@@ -30,12 +30,12 @@ class ParallelArchiveSearch:
     def __init__(self, sources: list[SearchSource]) -> None:
         self.sources = sources
 
-    async def search(self, query: str, limit: int) -> ArchiveSearchResult:
-        limit = max(1, min(8, limit))
+    async def search(self, query: str, limit: int, *, budget: int = 8) -> ArchiveSearchResult:
+        limit = max(1, min(budget, limit))
 
         async def run(source: SearchSource) -> list[ArchivePage] | None:
             try:
-                pages = await asyncio.wait_for(source.search(query, limit), timeout=source.timeout)
+                pages = await asyncio.wait_for(source.search(query, min(limit, 8)), timeout=source.timeout)
                 logger.info("source=%s matches=%s", source.label, len(pages))
                 return pages
             except Exception as error:

@@ -29,6 +29,9 @@ class PublicSearchTest(unittest.TestCase):
         lookup = patch.object(Directories, "lookup", return_value=[])
         self.lookup = lookup.start()
         self.addCleanup(lookup.stop)
+        russian = patch("ancestory.directories.RussianArchives.sources", return_value=[])
+        russian.start()
+        self.addCleanup(russian.stop)
 
     def ask(self, question, *history):
         response = self.client.post("/api/research", json={
@@ -89,7 +92,7 @@ class PublicSearchTest(unittest.TestCase):
         initial = self.ask(question)
         self.assertTrue(any("ra.ee" in item["url"] for item in initial["links"]))
         self.assertIn(RUSSIA, initial["actions"])
-        with patch("ancestory.services.family_search.CachedInternetArchive.search", return_value=[]) as search:
+        with patch("ancestory.directories.CachedInternetArchive.search", return_value=[]) as search:
             answer = self.ask(RUSSIA, question)
             search.assert_awaited_once_with("Сидоров", 8)
         self.assertEqual(initial["search_context"], answer["search_context"])

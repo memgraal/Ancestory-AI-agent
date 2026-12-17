@@ -56,6 +56,8 @@ class GuideLink(BaseModel):
 class Finding(BaseModel):
     title: str
     summary: str
+    agent_steps: list[str] = Field(default_factory=list)
+    evidence_key: str | None = None
     caution: str | None = None
     search_context: str | None = None
     archive_catalog_url: str | None = None
@@ -110,10 +112,15 @@ class ArchiveToolFailure(RuntimeError):
 
 def archive_transport(
     path: Path | None, *, internet_archive: bool = False, memorial_records: tuple[str, ...] = (),
+    public_search: bool = False,
 ) -> MCPServerStdio:
-    if path is None and not internet_archive and not memorial_records:
+    if path is None and not internet_archive and not memorial_records and not public_search:
         raise ValueError("Select at least one archive source")
     args = ["-m", "ancestory.mcp.archive"]
+    tools = ["search_archive"]
+    if public_search:
+        args.append("--public-search")
+        tools.extend(["search_family", "open_memorial"])
     if path is not None:
         args.append(str(path))
     if internet_archive:
@@ -124,8 +131,8 @@ def archive_transport(
         name="ancestory_archive",
         params={"command": sys.executable, "args": args},
         cache_tools_list=True,
-        client_session_timeout_seconds=38 if internet_archive else 12,
-        tool_filter=create_static_tool_filter(allowed_tool_names=["search_archive"]),
+        client_session_timeout_seconds=38 if internet_archive or public_search else 12,
+        tool_filter=create_static_tool_filter(allowed_tool_names=tools),
         use_structured_content=True,
     )
 

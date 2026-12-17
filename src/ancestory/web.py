@@ -19,10 +19,12 @@ from starlette.staticfiles import StaticFiles
 
 from ancestory.chat_history import HistoryTurn
 from ancestory.config import Settings
+from ancestory.family_dialogue import ATTACK
 from ancestory.internet_archive import EXAMPLE_QUERY
 from ancestory.memorial import record_id
 from ancestory.mcp.archive import configured_search
-from ancestory.services.family_search import FamilySearch, SOURCES, search_without_model
+from ancestory.services.dialogue_agents import chat
+from ancestory.services.family_search import FamilySearch, SOURCES, VERIFY, search_without_model
 from ancestory.services.archive_demo import FIRST_QUESTION, SAME, SECOND_QUESTION, research_demo
 from ancestory.services.archive_research import ArchiveToolFailure, archive_transport, research_archive
 
@@ -35,6 +37,7 @@ class ResearchRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     question: str = Field(min_length=1, max_length=1500)
     history: list[HistoryTurn] = Field(default_factory=list)
+    tree: str = Field(default="", max_length=1500)
 
 
 def create_app(
@@ -55,14 +58,15 @@ def create_app(
     sources = configured_search(archive_path, internet_archive, memorial_records).sources if selected else []
     family = FamilySearch(sources, settings) if public_search else None
     active = asyncio.Semaphore(2)
+    evidence = {}
 
     @asynccontextmanager
     async def lifespan(app: Starlette):
-        if settings is None or (not internet_archive and not memorial_records):
+        if settings is None or not (public_search or internet_archive or memorial_records):
             yield
             return
         async with archive_transport(
-            archive_path, internet_archive=internet_archive, memorial_records=memorial_records,
+            archive_path, internet_archive=internet_archive, memorial_records=memorial_records, public_search=public_search,
         ) as shared:
             app.state.archive_transport = shared
             yield
@@ -85,6 +89,13 @@ def create_app(
         })
 
     async def investigate(payload: ResearchRequest, request: Request):
+        if family and settings and not ATTACK.search(payload.question) and payload.question != VERIFY:
+            shared = getattr(request.app.state, "archive_transport", None)
+            if shared:
+                return await chat(settings, payload.question, payload.history, shared, evidence, payload.tree)
+            async with archive_transport(archive_path, public_search=True, internet_archive=internet_archive,
+                                         memorial_records=memorial_records) as transport:
+                return await chat(settings, payload.question, payload.history, transport, evidence, payload.tree)
         if family:
             result = await family.answer(payload.question, payload.history)
             if result is not None:

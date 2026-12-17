@@ -23,6 +23,7 @@ class Settings(BaseSettings):
 
     api_key: SecretStr = Field(min_length=1)
     folder_id: str = Field(min_length=1)
+    model_path: str = Field(default=YANDEX_MODEL_PATH, min_length=1)
     vision_model_path: str = Field(
         default=YANDEX_VISION_MODEL_PATH, min_length=1
     )
@@ -36,7 +37,7 @@ class Settings(BaseSettings):
 
     @property
     def model(self) -> str:
-        return f"gpt://{self.folder_id}/{YANDEX_MODEL_PATH}"
+        return f"gpt://{self.folder_id}/{self.model_path}"
 
     @property
     def vision_model(self) -> str:

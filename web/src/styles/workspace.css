@@ -78,9 +78,25 @@ summary { cursor: pointer; color: var(--accent); font-weight: 750; font-size: 12
 .follow-up { padding: 12px 0 6px; font-size: 14px; line-height: 1.55; font-weight: 700; border-top: 1px solid var(--rule); }
 .reply-options { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
 .reply-options button { color: var(--accent); background: #f5f7f2; font-size: 12px; }
-.reported-tree { display: grid; justify-items: center; gap: 3px; color: var(--mute); font-size: 12px; }
-.reported-tree strong { padding: 7px; border: 1px dashed #aeb8a7; background: white; border-radius: 6px; color: var(--ink); }
-.reported-tree small { margin-top: 6px; }
+.branch { font-size: 12px; overflow-x: auto; }
+.branch-self { display: block; width: fit-content; padding: 5px 14px; border-radius: 16px; background: var(--accent); color: white; }
+.branch ul { margin: 0 0 0 13px; padding: 0; list-style: none; }
+.branch li { border-left: 1px solid #aeb8a7; padding: 9px 0 0 12px; position: relative; }
+.branch li::before { content: ''; position: absolute; top: 30px; left: 0; width: 12px; border-top: 1px solid #aeb8a7; }
+.branch-node { display: grid; grid-template-columns: 1fr auto; text-align: left; width: 100%; min-width: 116px; padding: 7px 9px; gap: 3px; background: var(--paper); border: 1px solid #aeb8a7; border-radius: 7px; overflow-wrap: anywhere; }
+.branch-node small { color: var(--mute); grid-column: 1 / -1; }
+.branch-node.suggested { border-style: dashed; margin-top: 8px; }
+.branch .text-button, .branch-candidates .text-button { font-size: 11px; margin-top: 7px; }
+.branch-candidates { font-size: 11px; margin: 12px 0; }
+.branch-candidates > strong { color: var(--mute); }
+.branch-candidates > div { display: flex; align-items: center; border-bottom: 1px solid var(--rule); padding: 4px 0; gap: 6px; }
+.branch-candidates > div button:first-child { text-align: left; flex: 1; overflow-wrap: anywhere; border: 0; background: transparent; padding: 5px 0; color: var(--accent); font-weight: 650; }
+.branch-candidates .icon-button { background: var(--panel); border: 1px solid var(--rule); width: 28px; height: 28px; }
+.branch-candidates .icon-button:hover, .branch-node:hover { background: #e8eee4; }
+.answer-summary .citation-link { background: #edf2eb; color: var(--accent); padding: 1px 5px; border: none; border-radius: 4px; font-size: 12px; font-weight: 750; }
+.branch-candidates > div button:first-child:hover { text-decoration: underline; }
+.relative-form label { display: grid; gap: 6px; }
+.relative-form input, .relative-form select { width: 100%; min-width: 0; padding: 10px; font: inherit; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: 6px; }
 .note-list p { display: block; white-space: pre-wrap; }
 .record-comparison { border: 1px solid var(--rule); border-radius: 6px; padding: 9px 10px; margin-top: 10px; }
 .record-comparison h3 { font-size: 12px; font-weight: 850; }

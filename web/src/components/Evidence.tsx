@@ -1,16 +1,18 @@
 import { ArrowUpRightIcon, FileTextIcon, GitForkIcon } from '@phosphor-icons/react'
-import type { Finding, Turn } from '../types'
+import type { Finding, Relative, SelectedSource, Turn } from '../types'
+import { FamilyBranch } from './FamilyBranch'
 import { FamilyGraph } from './FamilyGraph'
 import { Skeleton } from './UI'
 
-export function Evidence({ finding, turns = [], loading, failed, expanded, demo, onSource, onAsk, onRetry }: {
+export function Evidence({ finding, turns = [], loading, failed, expanded, demo, onSource, onAsk, onRetry,
+  relatives = [], onChange, onOpen, persistent }: {
+  relatives?: Relative[]; onChange?: (items: Relative[]) => boolean; onOpen?: (source: SelectedSource) => void; persistent?: boolean
   turns?: Turn[]
   finding?: Finding; loading: boolean; failed?: boolean; expanded: boolean
   demo?: boolean
   onSource: (id: string) => void; onAsk: () => void; onRetry?: () => void
 }) {
   const trees = turns.filter(({ finding: item }) => item.people.length || item.hypotheses?.length)
-  const reported = turns.filter(({ finding: item }) => item.family_note).at(-1)?.finding.reported_relative
   const sources = finding?.sources ?? []
   return <aside className={`evidence${expanded ? ' expanded' : ''}`} id="workspace-evidence"
     aria-labelledby="evidence-title" aria-busy={loading}>
@@ -30,18 +32,13 @@ export function Evidence({ finding, turns = [], loading, failed, expanded, demo,
         <div className="generation"><Skeleton /><Skeleton /></div><div className="tree-lines" />
         <div className="generation child"><Skeleton /></div>
       </div> : <>
-        {reported && <div className="reported-tree tree-grid">
-          <strong>{reported}</strong><span>↕</span><strong>Вы</strong>
-          <small>С ваших слов · требует проверки</small>
-        </div>}
+        {!demo && onChange && onOpen && <FamilyBranch turns={turns} relatives={relatives}
+          onChange={onChange} onOpen={onOpen} persistent={!!persistent} />}
         {trees.map((turn) => <details key={turn.id} open={turn === trees.at(-1)}>
           <summary>{turn.finding.title}</summary>
           <FamilyGraph finding={turn.finding} />
         </details>)}
-        {!trees.length && !reported && <div className="empty-panel">
-        <p>Назовите родственника, например «мой дед Николай». Однофамильцев из указателей я в дерево не добавлю.</p>
-        <button className="text-button" onClick={onAsk}>Задать вопрос <ArrowUpRightIcon size={13} aria-hidden /></button>
-      </div>}</>}
+      </>}
     </section>
     <section className="evidence-section source-section">
       <header className="section-header">

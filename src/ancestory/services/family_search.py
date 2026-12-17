@@ -11,10 +11,10 @@ from ancestory.archive import ArchivePage
 from ancestory.archive_search import ArchiveSearchResult, ParallelArchiveSearch, SearchSource
 from ancestory.chat_history import HistoryTurn
 from ancestory.config import Settings
-from ancestory.directories import BOOK, BOOK_SITE, EDITIONS, ROMANIAN, Directories, latin, name_prefix
+from ancestory.directories import BOOK, BOOK_SITE, EDITIONS, NOVGOROD, ROMANIAN, Directories, latin, name_prefix
 from ancestory.family_dialogue import ATTACK, Family, parse_dialogue
-from ancestory.internet_archive import CachedInternetArchive
-from ancestory.memorial_kinship import memorial_hypotheses, memorial_matches_surname
+from ancestory.memorial_kinship import memorial_hypotheses
+from ancestory.russian_archives import OBD, POLK
 from ancestory.services.archive_research import Comparison, Finding, GuideLink, Verdict, make_source, present_verdict, research_archive
 
 logger = logging.getLogger(__name__)
@@ -31,13 +31,12 @@ REGIONAL = {
     "Казахстан": ("Архив Президента Казахстана", "https://archive.president.kz/funds/ecatalog/", "Электронный каталог фондов."),
     "Россия": ("Яндекс · Поиск по архивам", "https://ya.ru/archive", "Сверьте фамилию с названием прихода и годом."),
 }
-RUSSIA = "Проверить Россию · Новгород, 1912"
+RUSSIA = "Дополнительно: Новгород, 1912"
 WIDER = "Искать по всей фамилии"
 VERIFY = "Сверить находки с ИИ"
 MORE = "Как проверить родство?"
 DRAFT = "Составить запрос в архив"
 SOURCES = "Какие архивы доступны?"
-NOVGOROD = "Новгородская губерния · 1912"
 
 
 def links_for(f: Family) -> list[GuideLink]:
@@ -52,6 +51,15 @@ def links_for(f: Family) -> list[GuideLink]:
         query = urlencode({"last_name": f.surname, "first_name": f.given})
         links.append(GuideLink(title="Память народа · Россия", url=f"https://pamyat-naroda.ru/heroes/?{query}",
                                detail="В документах о потерях проверьте место призыва, адрес и имя родственника."))
+        links.extend([
+            GuideLink(title="ОБД «Мемориал» · вся выдача",
+                      url="https://obd-memorial.ru/html/search.htm?" + urlencode({"f": f.surname, "n": f.given}),
+                      detail="Откройте скан донесения и графу с адресом семьи."),
+            GuideLink(title="Герои Великой войны · 1914–1918", url=f"https://gwar.mil.ru/heroes/?{query}",
+                      detail="Проверьте губернию, уезд и часть в карточках потерь."),
+            GuideLink(title="Гид по архивам России", url="https://guides.rusarchives.ru/guides-list",
+                      detail="Выберите регион, затем архив и фонд по историческому месту жительства."),
+        ])
     if f.country != "Молдова":
         query = urlencode({"q.surname": f.surname, "q.givenName": f.given, "q.birthLikePlace": f.place or f.country})
         links.append(GuideLink(title="FamilySearch · поиск записей",
@@ -106,13 +114,14 @@ async def search_without_model(question: str, sources: list[SearchSource]) -> Fi
 
 
 def _source_help(extra: list[SearchSource]) -> Finding:
-    connected = [BOOK, *EDITIONS.values(), *(source.label for source in extra)]
+    connected = [OBD, POLK, BOOK, *EDITIONS.values(), *(source.label for source in extra)]
     return _reply(
         "Где я могу искать",
-        "По фамилии проверяю молдавскую «Книгу памяти» о военных потерях и указатели репрессированных "
+        "По фамилии из любой страны проверяю ОБД «Мемориал» и истории «Бессмертного полка». "
+        "Также доступны молдавская «Книга памяти» о военных потерях и указатели репрессированных "
         "«Открытый список». Выбор зависит от страны. Указатели показывают имена, а не родство. "
         "По запросу могу проверить и новгородский справочник 1912 года.\n\n"
-        "Национальные архивы, военные документы и метрические книги по ссылкам нужно открывать отдельно. "
+        "Оригиналы, закрытые фонды и метрические книги нужно открывать отдельно. "
         "Напишите, откуда были ваши родные, и я подберу каталог.",
         links=[GuideLink(title=t, url=u, detail=d) for t, u, d in REGIONAL.values()],
         follow_up="Доступны для поиска: " + "; ".join(connected) + ".",
@@ -132,14 +141,6 @@ def _draft(f: Family) -> Finding:
         search_context=f.label(), links=links_for(f), family_note=f.note(),
         caution="Письмо не отправлено. Проверьте предположения и заполните поля в скобках перед отправкой.",
     )
-
-
-def _matched(f: Family, page: ArchivePage) -> bool:
-    if page.id.startswith(("openlist-", "cartea-")):
-        return True
-    if page.id.startswith("memorial-"):
-        return memorial_matches_surname(page, f.surname)
-    return bool(re.search(rf"\b{re.escape(f.surname)}(?:а|у|ым|ъ)?\b", page.text, re.I))
 
 
 def _explain(page: ArchivePage, f: Family) -> str:
@@ -181,6 +182,14 @@ def _read_row(row: str) -> str:
 
 def _summary(f: Family, pages: list[ArchivePage], report: ArchiveSearchResult) -> str:
     paragraphs = []
+    cards = [p for p in pages if p.id.startswith("memorial-")]
+    if cards:
+        rows = []
+        for card in cards[:5]:
+            fields = dict(line.split(": ", 1) for line in card.text.splitlines() if ": " in line)
+            rows.append(" · ".join(filter(None, (card.title, fields.get("Дата рождения/Возраст"),
+                                                 fields.get("Место рождения"), fields.get("Дата выбытия")))))
+        paragraphs.append("ОБД «Мемориал» · имя, рождение, место, выбытие (где указаны):\n• " + "\n• ".join(rows))
     book = next((p for p in pages if p.id.startswith("cartea-")), None)
     if book:
         rows = book.text.splitlines()
@@ -249,7 +258,6 @@ class FamilySearch:
         self.extra = extra
         self.settings = settings
         self.directories = Directories()
-        self.novgorod = CachedInternetArchive()
 
     async def answer(self, question: str, history: list[HistoryTurn]) -> Finding | None:
         if ATTACK.search(question):
@@ -288,15 +296,9 @@ class FamilySearch:
                           search_context=f.label(), links=links_for(f), family_note=f.note(),
                           actions=[DRAFT],
                           follow_up="Что из этого уже известно? Можно ответить, например, «отчество Иванович, около 1910».")
-        extra = self.extra.copy()
-        if not re.search("[a-z]", f.surname, re.I):
-            extra = [s for s in extra if not s.label.startswith("Амхерст")]
         check_novgorod = question == RUSSIA or (question == "Повторить поиск" and RUSSIA in messages)
-        if check_novgorod or re.search(r"российски\w* архив|поищи в россии|по россии", question, re.I):
-            if not any(s.label == "Internet Archive" for s in extra):
-                extra.append(SearchSource(NOVGOROD, 15, self.novgorod.search))
-        report = await self.directories.search(f, extra)
-        pages = [p for p in report.pages if _matched(f, p) and not ATTACK.search(f"{p.title} {p.text}")]
+        report = await self.directories.search(f, self.extra, novgorod=check_novgorod)
+        pages = report.pages
         if f.year or f.patronymic:
             pages.sort(key=lambda p: -(int(bool(f.year) and _matches_year(f.year, p)) +
                                        int(bool(f.patronymic) and f.patronymic.lower() in p.text.lower())))
@@ -344,7 +346,7 @@ class FamilySearch:
             actions.append("Повторить поиск")
         if self.settings and pages:
             actions.append(VERIFY)
-        if not any(s.label in ("Internet Archive", NOVGOROD) for s in extra):
+        if not any(label in ("Internet Archive", NOVGOROD) for label in report.checked):
             actions.append(RUSSIA)
         actions.extend([MORE, DRAFT])
         result = Finding(

@@ -25,6 +25,8 @@ export interface KinshipHypothesis {
 export interface Finding {
   title: string
   summary: string
+  agent_steps?: string[]
+  evidence_key?: string | null
   unavailable_sources?: string[]
   checked_sources?: string[]
   links?: { title: string; url: string; detail: string }[]
@@ -61,6 +63,15 @@ export interface Dialogue {
   title: string
   context?: string
   turns: Turn[]
+  relatives?: Relative[]
+}
+
+export interface Relative {
+  id: string
+  name: string
+  relation: string
+  relativeTo: string
+  record?: SelectedSource
 }
 
 export interface Note {

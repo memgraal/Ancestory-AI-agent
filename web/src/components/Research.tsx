@@ -22,7 +22,7 @@ export function ResearchHeading({ dialogue }: { dialogue: Dialogue }) {
 export function AnswerSkeleton() {
   return <div className="answer answer-skeleton" role="status" aria-label="Загрузка ответа">
     <div className="answer-label"><Skeleton className="square" /><Skeleton className="short" /></div>
-    <div className="answer-card"><p className="answer-summary">Проверяю источники и варианты написания…</p>
+    <div className="answer-card"><p className="answer-summary">Разбираю вопрос и материалы диалога…</p>
       <Skeleton className="medium" /><Skeleton /><Skeleton className="medium" /></div>
   </div>
 }
@@ -48,7 +48,8 @@ function RecordComparison({ comparison }: { comparison: NonNullable<Finding['com
   </section>
 }
 
-function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onAsk }: {
+function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onAsk, citedTurn, onCitation }: {
+  citedTurn?: Turn; onCitation: (turnId: string, id: string) => void
   turn: Turn; demo: boolean; sourceId?: string; onSource: (id: string) => void
   onCloseSource: () => void; onSave: (text: string) => void
   onAsk?: (text: string) => void
@@ -60,13 +61,18 @@ function Answer({ turn, demo, sourceId, onSource, onCloseSource, onSave, onAsk }
     <div className="answer-label">
       <span className="assistant-mark"><GitForkIcon size={16} weight="bold" aria-hidden /></span>
       <strong>Ancestory</strong>
+      {!!finding.agent_steps?.length && <small>{finding.agent_steps.join(' → ')}</small>}
     </div>
     <div className="answer-card">
       {(finding.people.length > 0 || Boolean(finding.hypotheses?.length)) &&
         <span className="hypothesis"><span aria-hidden /> Гипотезы требуют проверки</span>}
       <h2>{finding.title}</h2>
       {finding.search_context && <p className="heading-context">{finding.search_context}</p>}
-      <p className="answer-summary">{finding.summary}</p>
+      <p className="answer-summary">{finding.summary.split(/(\[\d{1,2}\])/).map((text, i) => {
+        const source = i % 2 ? citedTurn?.finding.sources[Number(text.slice(1, -1)) - 1] : undefined
+        return source && citedTurn ? <button className="citation-link" key={i} title={source.title}
+          onClick={() => onCitation(citedTurn.id, source.id)}>{text}</button> : text
+      })}</p>
       {finding.archive_catalog_url && <a className="button source-link" href={finding.archive_catalog_url}
         target="_blank" rel="noopener noreferrer">Открыть архивный каталог</a>}
       {finding.comparison && <RecordComparison comparison={finding.comparison} />}
@@ -149,7 +155,10 @@ export function Conversation({ dialogue, demo, status, pending, selectedSource,
           </div>}
           {dialogue.turns.map((turn) => <div className="turn" key={turn.id}>
             <Question text={turn.question} />
-             <Answer turn={turn} demo={demo} sourceId={selectedSource?.turnId === turn.id ? selectedSource.sourceId : undefined}
+              <Answer turn={turn} demo={demo} sourceId={selectedSource?.turnId === turn.id ? selectedSource.sourceId : undefined}
+               citedTurn={turn.finding.sources.length ? turn : turn.finding.evidence_key ?
+                 dialogue.turns.find(t => t.finding.evidence_key === turn.finding.evidence_key && t.finding.sources.length) : undefined}
+               onCitation={onSource}
               onAsk={!pending && turn === dialogue.turns.at(-1) ? onAsk : undefined}
               onSource={(id) => onSource(turn.id, id)} onCloseSource={onCloseSource} onSave={onSave} />
           </div>)}
@@ -196,7 +205,7 @@ function Composer({ status, busy, onSubmit, onLatest, draft, setDraft }: DraftPr
     </form>
     <p className="composer-caption">{draft.length > 1500 ? 'Сократите вопрос до 1500 символов.' :
       status.mode === 'demo' ? 'Учебные записи не подтверждают реальное родство.' :
-        `${status.public_search ? 'Фамилия и имя для поиска передаются в «Открытый список», в том числе в русскоязычный раздел. ' : ''}
-        ${status.ai ? 'При сверке с ИИ запрос и фрагменты обрабатывает Yandex AI Studio.' : 'Поиск без ИИ.'}`}</p>
+        `${status.ai ? 'Диалог и фрагменты обрабатывает Yandex AI Studio. ' : 'Поиск без ИИ. '}
+         ${status.public_search ? 'Имя и фамилия для поиска передаются в открытые указатели' + (status.ai ? ' и Яндекс Поиск.' : '.') : ''}`}</p>
   </footer>
 }

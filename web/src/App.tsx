@@ -65,7 +65,7 @@ export function App() {
     setPending((previous) => ({ ...previous, [id]: { question, state: 'loading' } }))
     try {
       const activeDialogue = current.current?.dialogues.find((dialogue) => dialogue.id === id)
-      const finding = await research(question, activeDialogue?.turns ?? [])
+      const finding = await research(question, activeDialogue?.turns ?? [], activeDialogue?.relatives)
       const turn = { id: crypto.randomUUID(), question, finding }
       if (!commit((previous) => ({
         ...previous,
@@ -150,7 +150,7 @@ export function App() {
 
   const task = pending[dialogue.id]
   const demo = status.mode === 'demo'
-  const latest = dialogue.turns.at(-1)
+  const latest = dialogue.turns.filter(t => t.finding.sources.length).at(-1)
   const setDraft = (value: string) => setDrafts((previous) => ({ ...previous, [dialogue.id]: value }))
   return <div className="workspace">
     <Sidebar dialogues={workspace.dialogues} activeId={dialogue.id} expanded={mobilePanel === 'nav'}
@@ -189,7 +189,11 @@ export function App() {
         onSource={toggleSource} onCloseSource={() => setSelectedSource(null)}
         onSave={(text) => setOverlay({ kind: 'save', text })} />
     </main>
-    <Evidence finding={latest?.finding} turns={dialogue.turns} demo={demo} loading={task?.state === 'loading'}
+    <Evidence key={dialogue.id} finding={latest?.finding} turns={dialogue.turns} demo={demo} loading={task?.state === 'loading' && !latest && !dialogue.relatives?.length}
+      relatives={dialogue.relatives} persistent={workspace.keepHistory}
+      onOpen={({ turnId, sourceId }) => toggleSource(turnId, sourceId)}
+      onChange={relatives => commit(previous => ({ ...previous, dialogues: previous.dialogues.map(d =>
+        d.id === dialogue.id ? { ...d, relatives } : d) }))}
       failed={task?.state === 'error'} onRetry={() => task && void ask(dialogue.id, task.question)}
       expanded={mobilePanel === 'evidence'} onSource={(id) => latest && toggleSource(latest.id, id)}
       onAsk={focusQuestion} />
@@ -198,7 +202,7 @@ export function App() {
       {overlay.kind === 'history' && <>
         <p className="modal-copy">{workspace.keepHistory ?
           'Сохранённые диалоги будут удалены из памяти браузера. До перезагрузки они останутся на экране. Заметки сохранятся.' :
-          'Текущие и новые вопросы, ответы и источники сохранятся в этом браузере после перезапуска. Это можно отключить в боковом меню.'}</p>
+          'Текущие и новые вопросы, ответы, деревья и источники сохранятся в этом браузере после перезапуска. Это можно отключить в боковом меню.'}</p>
         <div className="modal-actions">
           <button className="button" onClick={closeOverlay}>Отмена</button>
           <button className="button primary" onClick={() => {

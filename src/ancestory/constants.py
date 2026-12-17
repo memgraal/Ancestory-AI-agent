@@ -3,8 +3,8 @@
 TEXT_ENCODING = "utf-8"
 
 YANDEX_API_BASE_URL = "https://ai.api.cloud.yandex.net/v1"
-YANDEX_MODEL_PATH = "yandexgpt/latest"
-YANDEX_VISION_MODEL_PATH = "qwen3.6-35b-a3b"
+YANDEX_MODEL_PATH = "qwen4-35b-a3b"
+YANDEX_VISION_MODEL_PATH = "qwen4-35b-a3b"
 YANDEX_REQUEST_TIMEOUT_SECONDS = 60
 YANDEX_MAX_RETRIES = 1
 

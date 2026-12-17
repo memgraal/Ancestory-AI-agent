@@ -1,4 +1,4 @@
-import type { Finding, Turn, Workspace, WorkspaceStatus } from './types'
+import type { Finding, Relative, Turn, Workspace, WorkspaceStatus } from './types'
 
 const storageKey = (mode: WorkspaceStatus['mode']) =>
   mode === 'demo' ? 'ancestory.workspace.v1' : 'ancestory.workspace.archive.v1'
@@ -57,19 +57,24 @@ function archiveQuestion(text: string) {
   return text
 }
 
-export async function research(question: string, turns: Turn[]): Promise<Finding> {
+export async function research(question: string, turns: Turn[], relatives: Relative[] = []): Promise<Finding> {
+  const tree = relatives.map(r => `${r.name} — ${r.relation}; для: ${
+    relatives.find(person => person.id === r.relativeTo)?.name ?? 'меня'}`).join('\n').slice(0, 1500)
   const history = turns.map((turn) => {
     const source_ids = turn.finding.sources.map(({ id }) => id).slice(0, 8)
     return {
       question: archiveQuestion(turn.question).slice(0, 1500),
-      archive_summary: source_ids.length ? turn.finding.summary.slice(0, 900) : undefined,
+      archive_summary: [turn.finding.summary, turn.finding.follow_up].filter(Boolean).join('\n').slice(0, 900),
+      search_context: turn.finding.search_context?.slice(0, 400),
+      evidence_key: turn.finding.evidence_key,
+      excerpts: turn.finding.sources.slice(0, 8).map(s => `${s.title} · ${s.locator}\n${s.excerpt}`.slice(0, 620)),
       source_ids,
     }
   })
   const response = await fetch('/api/research', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question: archiveQuestion(question), history }),
+    body: JSON.stringify({ question: archiveQuestion(question), history, tree }),
     signal: AbortSignal.timeout(100_000),
   }).catch((error: unknown) => {
     if (error instanceof DOMException && error.name === 'TimeoutError') {
