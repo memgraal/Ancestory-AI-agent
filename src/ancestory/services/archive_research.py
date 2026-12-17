@@ -274,7 +274,7 @@ def present_verdict(verdict: Verdict, pages: list[ArchivePage]) -> Finding:
 async def _research(
     settings: Settings, path: Path | None, question: str, *, internet_archive: bool = False,
     shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
-    history: list[HistoryTurn] | None = None, hooks: LoggingHooks,
+    history: list[HistoryTurn] | None = None, hooks: LoggingHooks, memory: dict | None = None,
 ) -> Finding:
     turns = history or []
     place = reply_place(question)
@@ -364,7 +364,8 @@ async def _research(
             if family_clue and selected_cards_only:
                 chosen = dict.fromkeys(server.retrieved_pages)
             else:
-                result = await Runner.run(researcher, json.dumps({"question": model_question, "history": context},
+                result = await Runner.run(researcher, json.dumps({"question": model_question, "history": context,
+                                                                  "confirmed_by_user": memory},
                                                                  ensure_ascii=False),
                                           max_turns=5, run_config=_RUN_CONFIG, hooks=hooks)
                 candidates = parse_candidates(result.final_output_as(str, raise_if_incorrect_type=True))
@@ -437,13 +438,15 @@ async def _research(
                 "и инициалы, если они есть. Перевод допустим только в summary. Title — краткое название "
                 "вывода по-русски, а не заголовок документа. Если есть только совпадающие имена "
                 "в разных строках, parentage_page_id=null. "
-                "Не выдумывай имена родителей."
+                "Не выдумывай имена родителей. "
+                "confirmed_by_user — сведения, подтверждённые пользователем: это контекст, а не архивное "
+                "доказательство. Если переданные страницы им противоречат, назови расхождение в caution."
             ),
             output_type=Verdict,
             model_settings=ModelSettings(max_tokens=1500),
         )
         inputs = {
-            "question": model_question, "history": context,
+            "question": model_question, "history": context, "confirmed_by_user": memory,
             "pages": [page.model_dump(exclude={"url"}) for page in pages],
         }
         result = await Runner.run(verifier, json.dumps(inputs, ensure_ascii=False),
@@ -480,6 +483,7 @@ async def research_archive(
     settings: Settings, path: Path | None, question: str, *, internet_archive: bool = False,
     shared: MCPServerStdio | None = None, memorial_records: tuple[str, ...] = (),
     history: list[HistoryTurn] | None = None, monitor: SessionMonitor | None = None, log: EventLog | None = None,
+    memory: dict | None = None,
 ) -> Finding:
     """Run one research request and attach its token usage and cost."""
     log = log or EventLog()
@@ -494,7 +498,7 @@ async def research_archive(
         else:
             finding = await _research(
                 settings, path, question, internet_archive=internet_archive, shared=shared,
-                memorial_records=memorial_records, history=history, hooks=hooks,
+                memorial_records=memorial_records, history=history, hooks=hooks, memory=memory,
             )
     except Exception as error:
         log.write("research_error", request_id=request_id, error=type(error).__name__)

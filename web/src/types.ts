@@ -81,3 +81,28 @@ export interface WorkspaceStatus {
   seed: Turn | null
   suggestions: string[]
 }
+
+export interface Fact {
+  id: string
+  text: string
+  created_at: string
+  updated_at: string
+}
+
+export interface SavedLink {
+  id: string
+  child: string
+  parent: string
+  role: 'Отец' | 'Мать'
+  source_ids: string[]
+  locator: string
+  url?: string | null
+  matches: string[]
+  conflicts: string[]
+  confirmed_at: string
+}
+
+export interface Memory {
+  facts: Fact[]
+  links: SavedLink[]
+}

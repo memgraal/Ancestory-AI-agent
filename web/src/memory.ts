@@ -1,0 +1,28 @@
+import type { Memory } from './types'
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => { throw new Error('Не удалось связаться с локальным API.') })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new Error(typeof body?.error === 'string' ? body.error : 'Память недоступна.')
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T
+}
+
+export const fetchMemory = () => call<Memory>('/api/memory')
+
+export const addFact = (text: string) =>
+  call('/api/memory/facts', { method: 'POST', body: JSON.stringify({ text }) })
+
+export const updateFact = (id: string, text: string) =>
+  call(`/api/memory/facts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ text }) })
+
+export const deleteFact = (id: string) =>
+  call(`/api/memory/facts/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
+export const deleteLink = (id: string) =>
+  call(`/api/memory/links/${encodeURIComponent(id)}`, { method: 'DELETE' })

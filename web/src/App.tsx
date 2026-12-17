@@ -5,7 +5,8 @@ import { Notes } from './components/Notes'
 import { AnswerSkeleton, Conversation, type Pending } from './components/Research'
 import { Brand, Sidebar } from './components/Sidebar'
 import { ErrorState, Modal, Skeleton } from './components/UI'
-import type { SelectedSource, Workspace, WorkspaceStatus } from './types'
+import type { Memory, SelectedSource, Workspace, WorkspaceStatus } from './types'
+import { addFact, deleteFact, deleteLink, fetchMemory, updateFact } from './memory'
 import { clearWorkspace, fetchStatus, loadWorkspace, research, saveWorkspace } from './workspace'
 
 type Overlay = { kind: 'save'; text: string } | { kind: 'notes' } | { kind: 'reset' }
@@ -15,6 +16,8 @@ export function App() {
   const [status, setStatus] = useState<WorkspaceStatus>()
   const [loadError, setLoadError] = useState<'api' | 'storage'>()
   const [writeError, setWriteError] = useState(false)
+  const [memory, setMemory] = useState<Memory>({ facts: [], links: [] })
+  const [memoryError, setMemoryError] = useState<string | null>(null)
   const [pending, setPending] = useState<Record<string, Pending>>({})
   const [overlay, setOverlay] = useState<Overlay | null>(null)
   const [selectedSource, setSelectedSource] = useState<SelectedSource | null>(null)
@@ -32,8 +35,15 @@ export function App() {
       if (request !== latestLoad.current) return
       setStatus(remote)
       const loaded = loadWorkspace(remote)
+      // Older versions kept notes in the browser: move them to the server memory once.
+      if (loaded.notes.length) {
+        for (const note of loaded.notes) await addFact(note.text)
+        loaded.notes = []
+        saveWorkspace(remote.mode, loaded)
+      }
       current.current = loaded
       setWorkspace(loaded)
+      fetchMemory().then(setMemory, (error: Error) => setMemoryError(error.message))
     } catch {
       if (request === latestLoad.current) setLoadError(remote ? 'storage' : 'api')
     }
@@ -85,6 +95,18 @@ export function App() {
       }))
     } finally {
       questionRef.current.delete(id)
+    }
+  }
+
+  async function changeMemory(action: () => Promise<unknown>) {
+    try {
+      await action()
+      setMemory(await fetchMemory())
+      setMemoryError(null)
+      return true
+    } catch (error) {
+      setMemoryError(error instanceof Error ? error.message : 'Память недоступна.')
+      return false
     }
   }
 
@@ -149,7 +171,7 @@ export function App() {
   const latest = dialogue.turns.at(-1)
   return <div className="workspace">
     <Sidebar dialogues={workspace.dialogues} activeId={dialogue.id} expanded={mobilePanel === 'nav'}
-      noteCount={workspace.notes.length} demo={demo} onNew={createDialogue} onNotes={() => setOverlay({ kind: 'notes' })}
+      noteCount={memory.facts.length + memory.links.length} demo={demo} onNew={createDialogue} onNotes={() => setOverlay({ kind: 'notes' })}
       onSelect={(id) => {
         if (commit((previous) => ({ ...previous, activeId: id }))) {
           setMobilePanel(null)
@@ -185,17 +207,21 @@ export function App() {
       failed={task?.state === 'error'} onRetry={() => task && void ask(dialogue.id, task.question)}
       expanded={mobilePanel === 'evidence'} onSource={(id) => latest && toggleSource(latest.id, id)}
       onAsk={focusQuestion} />
-    {overlay && <Modal title={overlay.kind === 'save' ? 'Сохранить заметку?' : 'Семейные заметки'} onClose={closeOverlay}>
-      {overlay.kind === 'notes' && <Notes notes={workspace.notes} onUpdate={(notes) => commit((previous) => ({ ...previous, notes }))} />}
+    {overlay && <Modal title={overlay.kind === 'save' ? 'Запомнить эти сведения?' : 'Память о семье'} onClose={closeOverlay}>
+      {overlay.kind === 'notes' && <Notes memory={memory}
+        onAdd={(text) => changeMemory(() => addFact(text))}
+        onUpdate={(id, text) => changeMemory(() => updateFact(id, text))}
+        onDelete={(id) => changeMemory(() => deleteFact(id))}
+        onDeleteLink={(id) => changeMemory(() => deleteLink(id))} />}
+      {memoryError && <p className="modal-copy" role="alert">{memoryError}</p>}
       {writeError && <p className="modal-copy" role="alert">Изменения не сохранены. Проверьте доступ к локальному хранилищу и повторите.</p>}
       {overlay.kind === 'save' && <>
-        <p className="modal-copy">Заметка будет доступна в других диалогах на этом устройстве. Статус связи не изменится.</p>
+        <p className="modal-copy">Агент будет учитывать эти сведения в следующих диалогах. Статус связи не изменится.</p>
         <blockquote>{overlay.text}</blockquote>
         <div className="modal-actions">
           <button className="button" onClick={closeOverlay}>Не сохранять</button>
           <button className="button primary" onClick={() => {
-            const note = { id: crypto.randomUUID(), text: overlay.text }
-            if (commit((previous) => ({ ...previous, notes: [note, ...previous.notes] }))) closeOverlay()
+            void changeMemory(() => addFact(overlay.text.slice(0, 1500))).then((saved) => saved && closeOverlay())
           }}>Сохранить</button>
         </div>
       </>}

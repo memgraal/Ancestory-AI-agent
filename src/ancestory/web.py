@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -14,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.applications import Starlette
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from ancestory.archive import Archive
@@ -22,6 +23,7 @@ from ancestory.chat_history import HistoryTurn
 from ancestory.config import Settings
 from ancestory.internet_archive import EXAMPLE_QUERY
 from ancestory.memorial import record_id
+from ancestory.memory import MemoryCorrupted, MemoryStore
 from ancestory.observability import BudgetExceeded, SessionMonitor
 from ancestory.security.guard import GuardUnavailable
 from ancestory.services.archive_demo import FIRST_QUESTION, SAME, SECOND_QUESTION, research_demo
@@ -32,6 +34,31 @@ _LOCAL_HOSTS = ["localhost", "127.0.0.1"]
 _MAX_REQUEST_BYTES = 5 * 1024 * 1024
 
 
+class FactRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    text: str = Field(min_length=1, max_length=1500)
+
+
+def _foreign_origin(request: Request) -> JSONResponse | None:
+    origin = request.headers.get("origin")
+    if not origin:
+        return None
+    try:
+        parsed = urlsplit(origin)
+        if parsed.scheme in {"http", "https"} and parsed.hostname in _LOCAL_HOSTS:
+            return None
+        return JSONResponse({"error": "Запрос получен не с локальной страницы."}, status_code=403)
+    except ValueError:
+        return JSONResponse({"error": "Некорректный адрес запроса."}, status_code=403)
+
+
+async def _fact_text(request: Request) -> str | JSONResponse:
+    try:
+        return FactRequest.model_validate_json(await request.body()).text
+    except ValidationError:
+        return JSONResponse({"error": "Введите текст длиной до 1500 символов."}, status_code=422)
+
+
 class ResearchRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     question: str = Field(min_length=1, max_length=1500)
@@ -40,7 +67,7 @@ class ResearchRequest(BaseModel):
 
 def create_app(
     archive_path: Path | None = None, settings: Settings | None = None, *, internet_archive: bool = False,
-    memorial_records: tuple[str, ...] = (),
+    memorial_records: tuple[str, ...] = (), memory: MemoryStore | None = None,
 ) -> Starlette:
     if len(memorial_records) > 8:
         raise ValueError("Можно выбрать до восьми карточек")
@@ -74,15 +101,50 @@ def create_app(
             "suggestions": [FIRST_QUESTION, SECOND_QUESTION],
         })
 
+    memory = memory or MemoryStore()
+
+    async def read_memory(_request: Request) -> JSONResponse:
+        try:
+            return JSONResponse(memory.snapshot())
+        except MemoryCorrupted:
+            return JSONResponse({"error": "Файл памяти повреждён. Исправьте или удалите data/runtime/memory.json."},
+                                status_code=500)
+
+    async def add_fact(request: Request) -> Response:
+        if (denied := _foreign_origin(request)) is not None:
+            return denied
+        text = await _fact_text(request)
+        if isinstance(text, JSONResponse):
+            return text
+        return JSONResponse(json.loads(memory.add_fact(text).model_dump_json()), status_code=201)
+
+    async def change_fact(request: Request) -> Response:
+        if (denied := _foreign_origin(request)) is not None:
+            return denied
+        fact_id = request.path_params["id"]
+        try:
+            if request.method == "DELETE":
+                memory.delete_fact(fact_id)
+                return Response(status_code=204)
+            text = await _fact_text(request)
+            if isinstance(text, JSONResponse):
+                return text
+            return JSONResponse(json.loads(memory.update_fact(fact_id, text).model_dump_json()))
+        except KeyError:
+            return JSONResponse({"error": "Запись не найдена."}, status_code=404)
+
+    async def delete_link(request: Request) -> Response:
+        if (denied := _foreign_origin(request)) is not None:
+            return denied
+        try:
+            memory.delete_link(request.path_params["id"])
+        except KeyError:
+            return JSONResponse({"error": "Связь не найдена."}, status_code=404)
+        return Response(status_code=204)
+
     async def ask(request: Request) -> JSONResponse:
-        origin = request.headers.get("origin")
-        if origin:
-            try:
-                parsed = urlsplit(origin)
-                if parsed.scheme not in {"http", "https"} or parsed.hostname not in _LOCAL_HOSTS:
-                    return JSONResponse({"error": "Запрос получен не с локальной страницы."}, status_code=403)
-            except ValueError:
-                return JSONResponse({"error": "Некорректный адрес запроса."}, status_code=403)
+        if (denied := _foreign_origin(request)) is not None:
+            return denied
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             return JSONResponse({"error": "Ожидается запрос в формате JSON."}, status_code=415)
         try:
@@ -107,6 +169,7 @@ def create_app(
                             memorial_records=memorial_records,
                             history=payload.history,
                             monitor=monitor,
+                            memory=memory.context_for_agents(),
                         ),
                         90,
                     )
@@ -145,6 +208,10 @@ def create_app(
     app = Starlette(lifespan=lifespan, routes=[
         Route("/api/status", status),
         Route("/api/research", ask, methods=["POST"]),
+        Route("/api/memory", read_memory),
+        Route("/api/memory/facts", add_fact, methods=["POST"]),
+        Route("/api/memory/facts/{id}", change_fact, methods=["PUT", "DELETE"]),
+        Route("/api/memory/links/{id}", delete_link, methods=["DELETE"]),
     ])
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=_LOCAL_HOSTS)
     return app

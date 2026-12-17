@@ -39,7 +39,7 @@ export function Sidebar({ dialogues, activeId, expanded, noteCount, demo, onNew,
     </nav>
     <footer className="sidebar-bottom">
       <button className="history-item memory-button" onClick={onNotes}>
-        <BookmarkSimpleIcon size={18} aria-hidden /> Семейные заметки
+        <BookmarkSimpleIcon size={18} aria-hidden /> Память о семье
         {noteCount > 0 && <span className="note-count">{noteCount}</span>}
       </button>
       <div className="workspace-status"><span aria-hidden /> {demo ? 'Учебное пространство' : 'Локальный архив'}</div>
