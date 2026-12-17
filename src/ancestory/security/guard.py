@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
+from ancestory.observability import BudgetExceeded
 from ancestory.utils import read_rule
 
 Source = Literal["user", "document", "tool"]
@@ -90,6 +91,8 @@ async def _ask_model(batch: dict[str, str], source: Source, client: Any, model: 
         if choice.finish_reason == "length":
             raise ValueError("truncated verdict")
         return GuardVerdict.model_validate_json(choice.message.content or "")
+    except BudgetExceeded:
+        raise
     except (ValidationError, ValueError, IndexError, AttributeError) as error:
         raise GuardUnavailable("Классификатор вернул неверный ответ") from error
     except Exception as error:

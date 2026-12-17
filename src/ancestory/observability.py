@@ -129,8 +129,10 @@ class LoggingHooks(RunHooks):
         )
 
     def record_completion(self, agent: str, usage: Any, model: str | None = None) -> None:
-        """Record a direct chat.completions call (e.g. the guard) made outside the agent loop."""
-        self.monitor.check_budget()
+        """Record a direct chat.completions call (e.g. the guard) made outside the agent loop.
+
+        The call is already paid for: record it first; the budget is checked before the next call.
+        """
         details = getattr(usage, "prompt_tokens_details", None)
         converted = None if usage is None else SimpleNamespace(
             input_tokens=getattr(usage, "prompt_tokens", None), output_tokens=getattr(usage, "completion_tokens", None),

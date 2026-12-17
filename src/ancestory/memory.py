@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, ValidationError
@@ -131,16 +131,21 @@ class MemoryStore:
         return json.loads(self._load().model_dump_json())
 
     def tree(self) -> dict:
-        """Nodes are people named in confirmed links; same normalized name means same node."""
+        """Nodes are people named in confirmed links; same normalized name means same node.
+
+        A parent with the child's own name is a namesake (a son named after his father),
+        never the same person: that parent gets a separate "старший" node.
+        """
         nodes: dict[str, dict] = {}
 
-        def node(name: str) -> str:
-            key = _key(name)
-            nodes.setdefault(key, {"id": f"p{len(nodes) + 1}", "name": name})
+        def node(name: str, elder: bool = False) -> str:
+            key = _key(name) + ("#elder" if elder else "")
+            nodes.setdefault(key, {"id": f"p{len(nodes) + 1}", "name": f"{name} (старший)" if elder else name})
             return nodes[key]["id"]
 
         edges = [{
-            "id": link.id, "parent": node(link.parent), "child": node(link.child), "role": link.role,
+            "id": link.id, "child": node(link.child),
+            "parent": node(link.parent, elder=_key(link.parent) == _key(link.child)), "role": link.role,
             "locator": link.locator, "url": link.url, "source_ids": link.source_ids,
             "matches": link.matches, "conflicts": link.conflicts,
         } for link in self.links()]
@@ -153,3 +158,19 @@ class MemoryStore:
             "links": [f"{link.parent} — {link.role} — {link.child}" for link in state.links],
         }
 
+
+
+def memory_discrepancies(finding: Any, links: list[SavedLink]) -> list[str]:
+    """Saved links whose parent differs from the parent the archive names for the same child."""
+    people = {person.role: person.name for person in finding.people}
+    child = people.get("Ребёнок")
+    if not child:
+        return []
+    notes = []
+    for link in links:
+        archived = people.get(link.role)
+        if archived and _key(link.child) == _key(child) and _key(link.parent) != _key(archived):
+            role = "отец" if link.role == "Отец" else "мать"
+            notes.append(f"В памяти записано иначе: {role} {link.child} — {link.parent}; "
+                         f"архив называет {archived}. Проверьте, какая запись верна.")
+    return notes

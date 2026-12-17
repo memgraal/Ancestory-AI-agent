@@ -6,13 +6,14 @@ import re
 import sys
 import time
 from pathlib import Path
+from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 from uuid import uuid4
 
 from agents import Agent, ModelSettings, RunConfig, Runner
 from agents.exceptions import MaxTurnsExceeded
 from agents.mcp import MCPServer, MCPServerStdio, create_static_tool_filter
-from mcp.types import CallToolResult
+from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, Field
 
 from ancestory.actions import Proposal
@@ -150,8 +151,12 @@ class ArchiveSession(MCPServer):
     def __init__(
         self, path: Path | None, *, internet_archive: bool = False, shared: MCPServerStdio | None = None,
         memorial_records: tuple[str, ...] = (),
+        screener: Callable[[dict[str, str]], Awaitable[set[str]]] | None = None,
     ) -> None:
         super().__init__(use_structured_content=True, failure_error_function=None)
+        # Model guard over every search result, before the researcher model reads it.
+        self._screener = screener
+        self.screened: set[str] = set()
         self._shared = shared is not None
         self._transport = shared if shared is not None else archive_transport(
             path, internet_archive=internet_archive, memorial_records=memorial_records,
@@ -202,6 +207,18 @@ class ArchiveSession(MCPServer):
         self.unavailable_sources.update(report.unavailable)
         self.unavailable_sources.difference_update(self.checked_sources)
         self.blocked_ids.update(report.blocked)
+        fresh = {page.id: page.text for page in report.pages if page.id not in self.screened}
+        if self._screener is not None and fresh:
+            self.blocked_ids.update(await self._screener(fresh))
+            self.screened.update(fresh)
+        if self._screener is not None and any(page.id in self.blocked_ids for page in report.pages):
+            report.pages = [page for page in report.pages if page.id not in self.blocked_ids]
+            report.blocked = sorted(set(report.blocked) | (self.blocked_ids & set(fresh)))
+            payload = report.model_dump(mode="json")
+            result = result.model_copy(update={
+                "structured_content": payload,
+                "content": [TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))],
+            })
         for page in report.pages:
             self.retrieved_pages.setdefault(page.id, page)
         self.top_hits.extend(page.id for page in report.pages[:2])
@@ -357,13 +374,23 @@ async def _research(
         fast_model = build_model(settings, client, settings.fast_model)
         if not (family_clue and selected_cards_only):
             # Raw user text reaches the model only on this path; screen it first.
+            hooks.monitor.check_budget()
             verdict = await screen({"question": question}, source="user", client=client, model=settings.fast_model,
                                    on_usage=lambda usage: hooks.record_completion("guard", usage, settings.fast_model))
             if verdict.flagged:
                 hooks.log.write("guard_blocked", request_id=hooks.request_id, source="user")
                 return blocked_question()
+        async def screen_results(texts: dict[str, str]) -> set[str]:
+            hooks.monitor.check_budget()
+            found = await screen(texts, source="document", client=client, model=settings.fast_model,
+                                 on_usage=lambda usage: hooks.record_completion("guard", usage, settings.fast_model))
+            if found.flagged:
+                hooks.log.write("guard_blocked", request_id=hooks.request_id, source="document", pages=found.flagged)
+            return set(found.flagged)
+
         async with ArchiveSession(
             path, internet_archive=internet_archive, shared=shared, memorial_records=memorial_records,
+            screener=screen_results,
         ) as server:
             if previous_source_ids:
                 await server.call_tool("search_archive", {
@@ -427,9 +454,12 @@ async def _research(
             unavailable = sorted(server.unavailable_sources)
             retrieved = server.retrieved_pages
             guard_excluded = bool(server.blocked_ids)
-        if pages:
+            screened = server.screened
+        unscreened = [page for page in pages if page.id not in screened]
+        if unscreened:
+            hooks.monitor.check_budget()
             verdict = await screen(
-                {page.id: page.text for page in pages}, source="document", client=client, model=settings.fast_model,
+                {page.id: page.text for page in unscreened}, source="document", client=client, model=settings.fast_model,
                 on_usage=lambda usage: hooks.record_completion("guard", usage, settings.fast_model),
             )
             if verdict.flagged:

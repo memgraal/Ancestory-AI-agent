@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import tempfile
+from uuid import uuid4
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -25,8 +26,8 @@ from ancestory.config import Settings
 from ancestory.internet_archive import EXAMPLE_QUERY
 from ancestory.memorial import record_id
 from ancestory.actions import ActionStore, AlreadyDecided, decide, propose_for
-from ancestory.memory import MemoryCorrupted, MemoryStore
-from ancestory.observability import BudgetExceeded, SessionMonitor
+from ancestory.memory import MemoryCorrupted, MemoryStore, memory_discrepancies
+from ancestory.observability import BudgetExceeded, EventLog, LoggingHooks, SessionMonitor
 from ancestory.constants import VISION_MAX_INPUT_BYTES
 from ancestory.security.guard import GuardUnavailable, screen
 from ancestory.services.vision import read_scan
@@ -75,6 +76,10 @@ class ResearchRequest(BaseModel):
     history: list[HistoryTurn] = Field(default_factory=list)
 
 
+_MEMORY_CORRUPTED = ("Файл памяти повреждён: исправьте или удалите data/runtime/memory.json "
+                     "(и data/runtime/actions.json). Автоматически он не перезаписывается.")
+
+
 def create_app(
     archive_path: Path | None = None, settings: Settings | None = None, *, internet_archive: bool = False,
     memorial_records: tuple[str, ...] = (), memory: MemoryStore | None = None, actions: ActionStore | None = None,
@@ -113,6 +118,9 @@ def create_app(
 
     memory = memory or MemoryStore()
     actions = actions or ActionStore()
+    # Fail at startup, not on the first click: a damaged file is never silently replaced.
+    memory.snapshot()
+    actions.validate()
 
     async def read_memory(_request: Request) -> JSONResponse:
         try:
@@ -194,14 +202,30 @@ def create_app(
         content = await upload.read()
         if len(content) > VISION_MAX_INPUT_BYTES:
             return JSONResponse({"error": "Файл больше 50 МБ."}, status_code=413)
+        hooks = LoggingHooks(monitor, EventLog(), settings.vision_model, uuid4().hex[:12])
+        if active.locked():
+            return JSONResponse({"error": "Уже идут два запроса. Повторите чуть позже."}, status_code=429)
         try:
-            with tempfile.TemporaryDirectory() as work:
-                path = Path(work) / f"scan{suffix}"
-                path.write_bytes(content)
-                async with build_client(settings) as client:
-                    readings = await read_scan(client, settings.vision_model, path, [1] if suffix == ".pdf" else [])
-                    text = "\n\n".join(readings.values())
-                    verdict = await screen({"scan": text}, source="tool", client=client, model=settings.fast_model)
+            async with active:
+                monitor.check_budget()
+                with tempfile.TemporaryDirectory() as work:
+                    path = Path(work) / f"scan{suffix}"
+                    path.write_bytes(content)
+                    async with build_client(settings) as client:
+                        readings = await asyncio.wait_for(read_scan(
+                            client, settings.vision_model, path, [1] if suffix == ".pdf" else [],
+                            on_usage=lambda usage: hooks.record_completion("vision", usage, settings.vision_model),
+                        ), 120)
+                        text = "\n\n".join(readings.values())
+                        monitor.check_budget()
+                        verdict = await screen(
+                            {"scan": text}, source="tool", client=client, model=settings.fast_model,
+                            on_usage=lambda usage: hooks.record_completion("guard", usage, settings.fast_model))
+        except BudgetExceeded:
+            return JSONResponse({"error": "Исчерпан бюджет сессии или расход вызова неизвестен. "
+                                          "Проверьте журнал и перезапустите API."}, status_code=503)
+        except TimeoutError:
+            return JSONResponse({"error": "Чтение скана заняло слишком много времени."}, status_code=504)
         except ValueError as error:
             return JSONResponse({"error": str(error)}, status_code=422)
         except GuardUnavailable:
@@ -270,6 +294,9 @@ def create_app(
         except TimeoutError:
             logger.warning("research_error=timeout")
             return JSONResponse({"error": "Поиск занял слишком много времени."}, status_code=504)
+        except MemoryCorrupted:
+            logger.warning("research_error=memory_corrupted")
+            return JSONResponse({"error": _MEMORY_CORRUPTED}, status_code=500)
         except ArchiveToolFailure:
             logger.warning("research_error=archive_tool")
             return JSONResponse({"error": "Не удалось получить сведения из архива. Повторите позже."},
@@ -278,10 +305,16 @@ def create_app(
             logger.warning("research_error=%s", type(error).__name__)
             return JSONResponse({"error": "Архивный поиск сейчас недоступен."}, status_code=502)
         if archive_mode:
+            notes = memory_discrepancies(finding, memory.links())
+            if notes:
+                finding.caution = " ".join(filter(None, [finding.caution, *notes]))
             finding.proposals = propose_for(finding, actions)
         return JSONResponse(finding.model_dump(mode="json"))
 
-    app = Starlette(lifespan=lifespan, routes=[
+    async def memory_corrupted(_request: Request, _error: Exception) -> JSONResponse:
+        return JSONResponse({"error": _MEMORY_CORRUPTED}, status_code=500)
+
+    app = Starlette(lifespan=lifespan, exception_handlers={MemoryCorrupted: memory_corrupted}, routes=[
         Route("/api/status", status),
         Route("/api/research", ask, methods=["POST"]),
         Route("/api/scan", scan, methods=["POST"]),
@@ -311,6 +344,8 @@ def main() -> None:
                          memorial_records=tuple(args.memorial_record))
     except ValidationError:
         parser.exit(2, "Для архивного режима заполните YANDEX_API_KEY и YANDEX_FOLDER_ID в .env.\n")
+    except MemoryCorrupted:
+        parser.exit(2, _MEMORY_CORRUPTED + "\n")
     except (OSError, ValueError):
         parser.exit(2, "Не удалось открыть JSONL с архивом. Проверьте путь и формат страниц.\n")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")

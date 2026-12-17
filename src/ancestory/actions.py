@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from ancestory.memory import LinkData, MemoryStore
+from ancestory.memory import LinkData, MemoryCorrupted, MemoryStore
 
 if TYPE_CHECKING:
     from ancestory.services.archive_research import Finding
@@ -43,7 +43,13 @@ class ActionStore:
     def _load(self) -> _State:
         if not self.path.exists():
             return _State()
-        return _State.model_validate_json(self.path.read_text(encoding="utf-8"))
+        try:
+            return _State.model_validate_json(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise MemoryCorrupted(f"Не удалось прочитать предложения: {self.path}") from error
+
+    def validate(self) -> None:
+        self._load()
 
     def _save(self, state: _State) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

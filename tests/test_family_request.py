@@ -25,7 +25,7 @@ async def safe_screen(texts, **_kwargs):
 
 
 def archive_session(*pages):
-    session = MagicMock(retrieved_pages={page.id: page for page in pages}, unavailable_sources=set(), blocked_ids=set(), top_hits=[])
+    session = MagicMock(retrieved_pages={page.id: page for page in pages}, unavailable_sources=set(), blocked_ids=set(), top_hits=[], screened=set())
     session.__aenter__.return_value = session
     session.call_tool = AsyncMock()
     return session
@@ -154,6 +154,7 @@ class FamilyResearchTest(unittest.IsolatedAsyncioTestCase):
             unavailable_sources = set()
             blocked_ids = set()
             top_hits: list = []
+            screened: set = set()
 
             async def __aenter__(self):
                 return self
